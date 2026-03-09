@@ -56,6 +56,7 @@ func main() {
 		logger.Fatalf("failed to preload opa in-memory store: %v", err)
 	}
 	logger.Printf("preloaded %d entities into opa in-memory store", len(entities))
+	lastSyncedAt := maxUpdatedAt(entities)
 
 	engine, err := policy.NewEngine(opaStore.OPAStore())
 	if err != nil {
@@ -81,6 +82,38 @@ func main() {
 	defer stop()
 
 	errCh := make(chan error, 2)
+
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				updatedEntities, err := repo.ListEntitiesUpdatedSince(ctx, lastSyncedAt)
+				if err != nil {
+					logger.Printf("entity sync failed: %v", err)
+					continue
+				}
+
+				if len(updatedEntities) == 0 {
+					continue
+				}
+
+				for _, entity := range updatedEntities {
+					if err := opaStore.Upsert(entity.Domain, entity.EntityType, entity.EntityID, entity.Attributes); err != nil {
+						logger.Printf("entity sync upsert failed domain=%s entity_type=%s entity_id=%s: %v", entity.Domain, entity.EntityType, entity.EntityID, err)
+						continue
+					}
+					if entity.UpdatedAt.After(lastSyncedAt) {
+						lastSyncedAt = entity.UpdatedAt
+					}
+				}
+			}
+		}
+	}()
 
 	go func() {
 		logger.Printf("http server is listening on %s", cfg.Port)
@@ -131,4 +164,15 @@ func main() {
 	}
 
 	logger.Println("server stopped")
+}
+
+func maxUpdatedAt(entities []postgres.EntityRecord) time.Time {
+	var max time.Time
+	for _, entity := range entities {
+		if entity.UpdatedAt.After(max) {
+			max = entity.UpdatedAt
+		}
+	}
+
+	return max
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,6 +22,7 @@ type EntityRecord struct {
 	EntityType string
 	EntityID   string
 	Attributes map[string]any
+	UpdatedAt  time.Time
 }
 
 type Repository struct {
@@ -66,7 +68,8 @@ func (r *Repository) ListEntities(ctx context.Context) ([]EntityRecord, error) {
 			e.domain,
 			e.entity_type,
 			e.entity_id,
-			e.attributes
+			e.attributes,
+			e.updated_at
 		FROM authz_entities e
 	`
 
@@ -83,9 +86,10 @@ func (r *Repository) ListEntities(ctx context.Context) ([]EntityRecord, error) {
 			entityType    string
 			entityID      string
 			attributesRaw []byte
+			updatedAt     time.Time
 		)
 
-		if err := rows.Scan(&domain, &entityType, &entityID, &attributesRaw); err != nil {
+		if err := rows.Scan(&domain, &entityType, &entityID, &attributesRaw, &updatedAt); err != nil {
 			return nil, fmt.Errorf("scan entity row: %w", err)
 		}
 
@@ -101,11 +105,68 @@ func (r *Repository) ListEntities(ctx context.Context) ([]EntityRecord, error) {
 			EntityType: entityType,
 			EntityID:   entityID,
 			Attributes: attributes,
+			UpdatedAt:  updatedAt,
 		})
 	}
 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate entity rows: %w", err)
+	}
+
+	return entities, nil
+}
+
+func (r *Repository) ListEntitiesUpdatedSince(ctx context.Context, since time.Time) ([]EntityRecord, error) {
+	const query = `
+		SELECT
+			e.domain,
+			e.entity_type,
+			e.entity_id,
+			e.attributes,
+			e.updated_at
+		FROM authz_entities e
+		WHERE e.updated_at >= $1
+		ORDER BY e.updated_at ASC
+	`
+
+	rows, err := r.pool.Query(ctx, query, since)
+	if err != nil {
+		return nil, fmt.Errorf("query updated entities: %w", err)
+	}
+	defer rows.Close()
+
+	entities := make([]EntityRecord, 0)
+	for rows.Next() {
+		var (
+			domain        string
+			entityType    string
+			entityID      string
+			attributesRaw []byte
+			updatedAt     time.Time
+		)
+
+		if err := rows.Scan(&domain, &entityType, &entityID, &attributesRaw, &updatedAt); err != nil {
+			return nil, fmt.Errorf("scan updated entity row: %w", err)
+		}
+
+		attributes := map[string]any{}
+		if len(attributesRaw) > 0 {
+			if err := json.Unmarshal(attributesRaw, &attributes); err != nil {
+				return nil, fmt.Errorf("decode updated entity attributes: %w", err)
+			}
+		}
+
+		entities = append(entities, EntityRecord{
+			Domain:     domain,
+			EntityType: entityType,
+			EntityID:   entityID,
+			Attributes: attributes,
+			UpdatedAt:  updatedAt,
+		})
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate updated entity rows: %w", err)
 	}
 
 	return entities, nil
