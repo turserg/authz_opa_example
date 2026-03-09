@@ -18,11 +18,13 @@ type EntityAccess struct {
 }
 
 type EntityRecord struct {
+	ID         int64
 	Domain     string
 	EntityType string
 	EntityID   string
 	Attributes map[string]any
 	UpdatedAt  time.Time
+	DeletedAt  *time.Time
 }
 
 type Repository struct {
@@ -40,6 +42,7 @@ func (r *Repository) GetEntity(ctx context.Context, domain, entityType, entityID
 		WHERE e.domain = $1
 			AND e.entity_type = $2
 			AND e.entity_id = $3
+			AND e.deleted_at IS NULL
 	`
 
 	var attributesRaw []byte
@@ -62,15 +65,18 @@ func (r *Repository) GetEntity(ctx context.Context, domain, entityType, entityID
 	return EntityAccess{Attributes: attributes}, nil
 }
 
-func (r *Repository) ListEntities(ctx context.Context) ([]EntityRecord, error) {
+func (r *Repository) ListActiveEntities(ctx context.Context) ([]EntityRecord, error) {
 	const query = `
 		SELECT
+			e.id,
 			e.domain,
 			e.entity_type,
 			e.entity_id,
 			e.attributes,
-			e.updated_at
+			e.updated_at,
+			e.deleted_at
 		FROM authz_entities e
+		WHERE e.deleted_at IS NULL
 	`
 
 	rows, err := r.pool.Query(ctx, query)
@@ -82,14 +88,16 @@ func (r *Repository) ListEntities(ctx context.Context) ([]EntityRecord, error) {
 	entities := make([]EntityRecord, 0)
 	for rows.Next() {
 		var (
+			id            int64
 			domain        string
 			entityType    string
 			entityID      string
 			attributesRaw []byte
 			updatedAt     time.Time
+			deletedAt     *time.Time
 		)
 
-		if err := rows.Scan(&domain, &entityType, &entityID, &attributesRaw, &updatedAt); err != nil {
+		if err := rows.Scan(&id, &domain, &entityType, &entityID, &attributesRaw, &updatedAt, &deletedAt); err != nil {
 			return nil, fmt.Errorf("scan entity row: %w", err)
 		}
 
@@ -101,11 +109,13 @@ func (r *Repository) ListEntities(ctx context.Context) ([]EntityRecord, error) {
 		}
 
 		entities = append(entities, EntityRecord{
+			ID:         id,
 			Domain:     domain,
 			EntityType: entityType,
 			EntityID:   entityID,
 			Attributes: attributes,
 			UpdatedAt:  updatedAt,
+			DeletedAt:  deletedAt,
 		})
 	}
 
@@ -116,57 +126,93 @@ func (r *Repository) ListEntities(ctx context.Context) ([]EntityRecord, error) {
 	return entities, nil
 }
 
-func (r *Repository) ListEntitiesUpdatedSince(ctx context.Context, since time.Time) ([]EntityRecord, error) {
+func (r *Repository) LatestCursor(ctx context.Context) (time.Time, int64, error) {
+	const query = `
+		SELECT e.updated_at, e.id
+		FROM authz_entities e
+		ORDER BY e.updated_at DESC, e.id DESC
+		LIMIT 1
+	`
+
+	var (
+		updatedAt time.Time
+		id        int64
+	)
+
+	err := r.pool.QueryRow(ctx, query).Scan(&updatedAt, &id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return time.Time{}, 0, nil
+		}
+		return time.Time{}, 0, fmt.Errorf("read latest cursor: %w", err)
+	}
+
+	return updatedAt, id, nil
+}
+
+func (r *Repository) ListEntityChanges(ctx context.Context, since time.Time, lastID int64, limit int) ([]EntityRecord, error) {
+	if limit <= 0 {
+		limit = 1000
+	}
+
 	const query = `
 		SELECT
+			e.id,
 			e.domain,
 			e.entity_type,
 			e.entity_id,
 			e.attributes,
-			e.updated_at
+			e.updated_at,
+			e.deleted_at
 		FROM authz_entities e
-		WHERE e.updated_at >= $1
-		ORDER BY e.updated_at ASC
+		WHERE (e.updated_at > $1)
+			OR (e.updated_at = $1 AND e.id > $2)
+		ORDER BY e.updated_at ASC, e.id ASC
+		LIMIT $3
 	`
 
-	rows, err := r.pool.Query(ctx, query, since)
+	rows, err := r.pool.Query(ctx, query, since, lastID, limit)
 	if err != nil {
-		return nil, fmt.Errorf("query updated entities: %w", err)
+		return nil, fmt.Errorf("query entity changes: %w", err)
 	}
 	defer rows.Close()
 
 	entities := make([]EntityRecord, 0)
 	for rows.Next() {
 		var (
+			id            int64
 			domain        string
 			entityType    string
 			entityID      string
 			attributesRaw []byte
 			updatedAt     time.Time
+			deletedAt     *time.Time
 		)
 
-		if err := rows.Scan(&domain, &entityType, &entityID, &attributesRaw, &updatedAt); err != nil {
-			return nil, fmt.Errorf("scan updated entity row: %w", err)
+		if err := rows.Scan(&id, &domain, &entityType, &entityID, &attributesRaw, &updatedAt, &deletedAt); err != nil {
+			return nil, fmt.Errorf("scan entity change row: %w", err)
 		}
 
 		attributes := map[string]any{}
 		if len(attributesRaw) > 0 {
 			if err := json.Unmarshal(attributesRaw, &attributes); err != nil {
-				return nil, fmt.Errorf("decode updated entity attributes: %w", err)
+				return nil, fmt.Errorf("decode entity change attributes: %w", err)
 			}
 		}
 
 		entities = append(entities, EntityRecord{
+			ID:         id,
 			Domain:     domain,
 			EntityType: entityType,
 			EntityID:   entityID,
 			Attributes: attributes,
 			UpdatedAt:  updatedAt,
+			DeletedAt:  deletedAt,
 		})
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate updated entity rows: %w", err)
+		return nil, fmt.Errorf("iterate entity change rows: %w", err)
 	}
 
 	return entities, nil
@@ -179,6 +225,7 @@ func (r *Repository) UpsertEntity(ctx context.Context, domain, entityType, entit
 		ON CONFLICT (domain, entity_type, entity_id)
 		DO UPDATE SET
 			attributes = EXCLUDED.attributes,
+			deleted_at = NULL,
 			updated_at = now()
 	`
 
@@ -196,10 +243,14 @@ func (r *Repository) UpsertEntity(ctx context.Context, domain, entityType, entit
 
 func (r *Repository) DeleteEntity(ctx context.Context, domain, entityType, entityID string) (bool, error) {
 	const query = `
-		DELETE FROM authz_entities
+		UPDATE authz_entities
+		SET
+			deleted_at = now(),
+			updated_at = now()
 		WHERE domain = $1
 			AND entity_type = $2
 			AND entity_id = $3
+			AND deleted_at IS NULL
 	`
 
 	result, err := r.pool.Exec(ctx, query, domain, entityType, entityID)

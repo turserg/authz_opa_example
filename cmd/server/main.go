@@ -12,6 +12,7 @@ import (
 
 	"authz/internal/authz"
 	"authz/internal/config"
+	"authz/internal/entitiesync"
 	"authz/internal/policy"
 	"authz/internal/server"
 	"authz/internal/storage/manager"
@@ -39,9 +40,14 @@ func main() {
 	repo := postgres.NewRepository(dbPool)
 
 	opaStore := opastore.NewStore()
-	entities, err := repo.ListEntities(context.Background())
+	initialCursorUpdatedAt, initialCursorID, err := repo.LatestCursor(context.Background())
 	if err != nil {
-		logger.Fatalf("failed to preload entities from postgres: %v", err)
+		logger.Fatalf("failed to read latest sync cursor: %v", err)
+	}
+
+	entities, err := repo.ListActiveEntities(context.Background())
+	if err != nil {
+		logger.Fatalf("failed to preload active entities from postgres: %v", err)
 	}
 	records := make([]opastore.EntityRecord, 0, len(entities))
 	for _, entity := range entities {
@@ -55,8 +61,7 @@ func main() {
 	if err := opaStore.ReplaceAll(context.Background(), records); err != nil {
 		logger.Fatalf("failed to preload opa in-memory store: %v", err)
 	}
-	logger.Printf("preloaded %d entities into opa in-memory store", len(entities))
-	lastSyncedAt := maxUpdatedAt(entities)
+	logger.Printf("preloaded %d active entities into opa in-memory store", len(entities))
 
 	engine, err := policy.NewEngine(opaStore.OPAStore())
 	if err != nil {
@@ -73,6 +78,25 @@ func main() {
 		logger.Fatalf("failed to initialize entity manager: %v", err)
 	}
 
+	syncService, err := entitiesync.NewService(
+		entitySyncRepositoryAdapter{repo: repo},
+		opaStore,
+		logger,
+		entitiesync.Cursor{
+			UpdatedAt: initialCursorUpdatedAt,
+			ID:        initialCursorID,
+		},
+		cfg.SyncInterval,
+		cfg.SyncBatchSize,
+	)
+	if err != nil {
+		logger.Fatalf("failed to initialize entity sync service: %v", err)
+	}
+
+	if err := syncService.SyncOnce(context.Background()); err != nil {
+		logger.Fatalf("failed initial entity sync: %v", err)
+	}
+
 	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger, checker, entityManager)
 	if err != nil {
 		logger.Fatalf("failed to initialize grpc server: %v", err)
@@ -82,38 +106,7 @@ func main() {
 	defer stop()
 
 	errCh := make(chan error, 2)
-
-	go func() {
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				updatedEntities, err := repo.ListEntitiesUpdatedSince(ctx, lastSyncedAt)
-				if err != nil {
-					logger.Printf("entity sync failed: %v", err)
-					continue
-				}
-
-				if len(updatedEntities) == 0 {
-					continue
-				}
-
-				for _, entity := range updatedEntities {
-					if err := opaStore.Upsert(entity.Domain, entity.EntityType, entity.EntityID, entity.Attributes); err != nil {
-						logger.Printf("entity sync upsert failed domain=%s entity_type=%s entity_id=%s: %v", entity.Domain, entity.EntityType, entity.EntityID, err)
-						continue
-					}
-					if entity.UpdatedAt.After(lastSyncedAt) {
-						lastSyncedAt = entity.UpdatedAt
-					}
-				}
-			}
-		}
-	}()
+	go syncService.Start(ctx)
 
 	go func() {
 		logger.Printf("http server is listening on %s", cfg.Port)
@@ -166,13 +159,28 @@ func main() {
 	logger.Println("server stopped")
 }
 
-func maxUpdatedAt(entities []postgres.EntityRecord) time.Time {
-	var max time.Time
-	for _, entity := range entities {
-		if entity.UpdatedAt.After(max) {
-			max = entity.UpdatedAt
-		}
+type entitySyncRepositoryAdapter struct {
+	repo *postgres.Repository
+}
+
+func (a entitySyncRepositoryAdapter) ListEntityChanges(ctx context.Context, since time.Time, lastID int64, limit int) ([]entitiesync.EntityRecord, error) {
+	changes, err := a.repo.ListEntityChanges(ctx, since, lastID, limit)
+	if err != nil {
+		return nil, err
 	}
 
-	return max
+	result := make([]entitiesync.EntityRecord, 0, len(changes))
+	for _, change := range changes {
+		result = append(result, entitiesync.EntityRecord{
+			ID:         change.ID,
+			Domain:     change.Domain,
+			EntityType: change.EntityType,
+			EntityID:   change.EntityID,
+			Attributes: change.Attributes,
+			UpdatedAt:  change.UpdatedAt,
+			DeletedAt:  change.DeletedAt,
+		})
+	}
+
+	return result, nil
 }

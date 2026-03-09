@@ -6,14 +6,14 @@ Go-сервис авторизации с gRPC, OPA (Rego) и PostgreSQL.
 Текущий gRPC `EntityService` нужен в основном для тестирования и ручных проверок.
 При старте сервис загружает все сущности из PostgreSQL в OPA `inmem` store.
 Дальше `CheckPermission` читает данные из OPA store через Rego.
-Дополнительно запущена фоновая синхронизация: раз в 5 секунд подтягиваются измененные записи (`updated_at`) и точечно обновляются в OPA store.
+Дополнительно запущена фоновая синхронизация: раз в 5 секунд подтягиваются измененные записи (`updated_at + id` cursor) и точечно обновляются в OPA store.
 
 Rego-схемы загружаются из `embed.FS` при старте приложения.
 Файлы схем лежат в `internal/policy/schemas/*.rego`.
 Добавление новой схемы для команды: добавить новый `.rego` файл в эту директорию.
 
-Важно: текущая периодическая синхронизация подтягивает вставки/обновления.
-Удаления, сделанные напрямую в PostgreSQL в обход сервиса/Kafka, пока не синхронизируются автоматически.
+Важно: синхронизация подтягивает вставки/обновления и soft-delete (через `deleted_at`).
+Если сделать hard-delete напрямую в PostgreSQL (`DELETE FROM authz_entities`), такая запись не попадет в change feed.
 
 ## Требования
 
@@ -59,6 +59,8 @@ go run ./cmd/server
 - HTTP: `:8080`
 - gRPC: `:9090`
 - `DATABASE_URL=postgres://authz:authz@localhost:5432/authz?sslmode=disable`
+- `SYNC_INTERVAL=5s`
+- `SYNC_BATCH_SIZE=1000`
 
 ## gRPC Reflection
 
