@@ -1,0 +1,210 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log"
+	"strings"
+	"testing"
+
+	authzv1 "authz/gen/authz/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
+)
+
+type checkerStub struct {
+	allowed bool
+	reason  string
+	err     error
+
+	subject    string
+	entityType string
+	entityID   string
+	domain     string
+	action     string
+}
+
+func (c *checkerStub) CheckPermission(_ context.Context, subject, entityType, entityID, domain, action string, _ map[string]string) (bool, string, error) {
+	c.subject = subject
+	c.entityType = entityType
+	c.entityID = entityID
+	c.domain = domain
+	c.action = action
+	return c.allowed, c.reason, c.err
+}
+
+type managerStub struct {
+	upsertErr   error
+	deleteErr   error
+	deleteValue bool
+
+	domain     string
+	entityType string
+	entityID   string
+	attributes map[string]any
+}
+
+func (m *managerStub) UpsertEntity(_ context.Context, domain, entityType, entityID string, attributes map[string]any) error {
+	m.domain = domain
+	m.entityType = entityType
+	m.entityID = entityID
+	m.attributes = attributes
+	return m.upsertErr
+}
+
+func (m *managerStub) DeleteEntity(_ context.Context, domain, entityType, entityID string) (bool, error) {
+	m.domain = domain
+	m.entityType = entityType
+	m.entityID = entityID
+	return m.deleteValue, m.deleteErr
+}
+
+func testLogger() *log.Logger {
+	return log.New(io.Discard, "", 0)
+}
+
+func TestPermissionServiceCheckPermission(t *testing.T) {
+	s := permissionService{logger: testLogger(), checker: &checkerStub{}}
+	_, err := s.CheckPermission(context.Background(), &authzv1.CheckPermissionRequest{})
+	st, _ := status.FromError(err)
+	if st.Code() != codes.InvalidArgument {
+		t.Fatalf("expected invalid argument, got %v", st.Code())
+	}
+
+	ch := &checkerStub{allowed: true, reason: "ok"}
+	s = permissionService{logger: testLogger(), checker: ch}
+	resp, err := s.CheckPermission(context.Background(), &authzv1.CheckPermissionRequest{
+		Subject:  "u1",
+		Domain:   "checks",
+		Action:   "read",
+		Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !resp.GetAllowed() || resp.GetReason() != "ok" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if ch.subject != "u1" || ch.entityType != "checklist" || ch.entityID != "1" || ch.domain != "checks" || ch.action != "read" {
+		t.Fatalf("unexpected checker args: %+v", ch)
+	}
+
+	s = permissionService{logger: testLogger(), checker: &checkerStub{err: errors.New("boom")}}
+	_, err = s.CheckPermission(context.Background(), &authzv1.CheckPermissionRequest{
+		Subject:  "u1",
+		Action:   "read",
+		Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+	})
+	st, _ = status.FromError(err)
+	if st.Code() != codes.Internal {
+		t.Fatalf("expected internal, got %v", st.Code())
+	}
+}
+
+func TestEntityServiceUpsertEntity(t *testing.T) {
+	mgr := &managerStub{}
+	s := entityService{logger: testLogger(), manager: mgr}
+
+	_, err := s.UpsertEntity(context.Background(), &authzv1.UpsertEntityRequest{})
+	st, _ := status.FromError(err)
+	if st.Code() != codes.InvalidArgument {
+		t.Fatalf("expected invalid argument, got %v", st.Code())
+	}
+
+	attrs, _ := structpb.NewStruct(map[string]any{"k": "v"})
+	resp, err := s.UpsertEntity(context.Background(), &authzv1.UpsertEntityRequest{
+		Resource:   &authzv1.Resource{Type: "checklist", Id: "1"},
+		Attributes: attrs,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !resp.GetOk() {
+		t.Fatal("expected ok=true")
+	}
+	if mgr.domain != defaultDomain {
+		t.Fatalf("expected default domain, got %s", mgr.domain)
+	}
+	if mgr.attributes["k"] != "v" {
+		t.Fatalf("unexpected attributes: %v", mgr.attributes)
+	}
+
+	mgr.upsertErr = errors.New("boom")
+	_, err = s.UpsertEntity(context.Background(), &authzv1.UpsertEntityRequest{
+		Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+	})
+	st, _ = status.FromError(err)
+	if st.Code() != codes.Internal {
+		t.Fatalf("expected internal, got %v", st.Code())
+	}
+}
+
+func TestEntityServiceDeleteEntity(t *testing.T) {
+	mgr := &managerStub{deleteValue: false}
+	s := entityService{logger: testLogger(), manager: mgr}
+
+	_, err := s.DeleteEntity(context.Background(), &authzv1.DeleteEntityRequest{})
+	st, _ := status.FromError(err)
+	if st.Code() != codes.InvalidArgument {
+		t.Fatalf("expected invalid argument, got %v", st.Code())
+	}
+
+	resp, err := s.DeleteEntity(context.Background(), &authzv1.DeleteEntityRequest{
+		Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.GetDeleted() || resp.GetMessage() != "entity not found" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if mgr.domain != defaultDomain {
+		t.Fatalf("expected default domain, got %s", mgr.domain)
+	}
+
+	mgr.deleteValue = true
+	resp, err = s.DeleteEntity(context.Background(), &authzv1.DeleteEntityRequest{
+		Domain:   "checks",
+		Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !resp.GetDeleted() || resp.GetMessage() != "entity deleted" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+
+	mgr.deleteErr = errors.New("boom")
+	_, err = s.DeleteEntity(context.Background(), &authzv1.DeleteEntityRequest{
+		Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+	})
+	st, _ = status.FromError(err)
+	if st.Code() != codes.Internal {
+		t.Fatalf("expected internal, got %v", st.Code())
+	}
+}
+
+func TestNewGRPC(t *testing.T) {
+	logger := testLogger()
+	checker := &checkerStub{}
+	manager := &managerStub{}
+
+	if _, _, err := NewGRPC("127.0.0.1:0", logger, nil, manager); err == nil {
+		t.Fatal("expected error for nil checker")
+	}
+	if _, _, err := NewGRPC("127.0.0.1:0", logger, checker, nil); err == nil {
+		t.Fatal("expected error for nil manager")
+	}
+
+	srv, lis, err := NewGRPC("127.0.0.1:0", logger, checker, manager)
+	if err != nil {
+		if strings.Contains(err.Error(), "operation not permitted") {
+			t.Skip("sandbox does not allow opening listeners")
+		}
+		t.Fatalf("unexpected error: %v", err)
+	}
+	srv.Stop()
+	_ = lis.Close()
+}
