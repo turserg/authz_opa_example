@@ -45,7 +45,7 @@ func main() {
 		logger.Fatalf("failed to initialize permission checker: %v", err)
 	}
 
-	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger, checker)
+	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger, checker, repo)
 	if err != nil {
 		logger.Fatalf("failed to initialize grpc server: %v", err)
 	}

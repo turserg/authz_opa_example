@@ -119,3 +119,143 @@ var PermissionService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "authz/v1/permission.proto",
 }
+
+const (
+	EntityService_UpsertEntity_FullMethodName = "/authz.v1.EntityService/UpsertEntity"
+	EntityService_DeleteEntity_FullMethodName = "/authz.v1.EntityService/DeleteEntity"
+)
+
+// EntityServiceClient is the client API for EntityService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type EntityServiceClient interface {
+	UpsertEntity(ctx context.Context, in *UpsertEntityRequest, opts ...grpc.CallOption) (*UpsertEntityResponse, error)
+	DeleteEntity(ctx context.Context, in *DeleteEntityRequest, opts ...grpc.CallOption) (*DeleteEntityResponse, error)
+}
+
+type entityServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewEntityServiceClient(cc grpc.ClientConnInterface) EntityServiceClient {
+	return &entityServiceClient{cc}
+}
+
+func (c *entityServiceClient) UpsertEntity(ctx context.Context, in *UpsertEntityRequest, opts ...grpc.CallOption) (*UpsertEntityResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpsertEntityResponse)
+	err := c.cc.Invoke(ctx, EntityService_UpsertEntity_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *entityServiceClient) DeleteEntity(ctx context.Context, in *DeleteEntityRequest, opts ...grpc.CallOption) (*DeleteEntityResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteEntityResponse)
+	err := c.cc.Invoke(ctx, EntityService_DeleteEntity_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// EntityServiceServer is the server API for EntityService service.
+// All implementations must embed UnimplementedEntityServiceServer
+// for forward compatibility.
+type EntityServiceServer interface {
+	UpsertEntity(context.Context, *UpsertEntityRequest) (*UpsertEntityResponse, error)
+	DeleteEntity(context.Context, *DeleteEntityRequest) (*DeleteEntityResponse, error)
+	mustEmbedUnimplementedEntityServiceServer()
+}
+
+// UnimplementedEntityServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedEntityServiceServer struct{}
+
+func (UnimplementedEntityServiceServer) UpsertEntity(context.Context, *UpsertEntityRequest) (*UpsertEntityResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpsertEntity not implemented")
+}
+func (UnimplementedEntityServiceServer) DeleteEntity(context.Context, *DeleteEntityRequest) (*DeleteEntityResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteEntity not implemented")
+}
+func (UnimplementedEntityServiceServer) mustEmbedUnimplementedEntityServiceServer() {}
+func (UnimplementedEntityServiceServer) testEmbeddedByValue()                       {}
+
+// UnsafeEntityServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to EntityServiceServer will
+// result in compilation errors.
+type UnsafeEntityServiceServer interface {
+	mustEmbedUnimplementedEntityServiceServer()
+}
+
+func RegisterEntityServiceServer(s grpc.ServiceRegistrar, srv EntityServiceServer) {
+	// If the following call pancis, it indicates UnimplementedEntityServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&EntityService_ServiceDesc, srv)
+}
+
+func _EntityService_UpsertEntity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertEntityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EntityServiceServer).UpsertEntity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EntityService_UpsertEntity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EntityServiceServer).UpsertEntity(ctx, req.(*UpsertEntityRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EntityService_DeleteEntity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteEntityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EntityServiceServer).DeleteEntity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EntityService_DeleteEntity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EntityServiceServer).DeleteEntity(ctx, req.(*DeleteEntityRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// EntityService_ServiceDesc is the grpc.ServiceDesc for EntityService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var EntityService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "authz.v1.EntityService",
+	HandlerType: (*EntityServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "UpsertEntity",
+			Handler:    _EntityService_UpsertEntity_Handler,
+		},
+		{
+			MethodName: "DeleteEntity",
+			Handler:    _EntityService_DeleteEntity_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "authz/v1/permission.proto",
+}

@@ -1,6 +1,9 @@
 # authz
 
-Go-сервис авторизации с gRPC `CheckPermission`, OPA (Rego) и PostgreSQL-хранилищем данных по сущностям.
+Go-сервис авторизации с gRPC, OPA (Rego) и PostgreSQL.
+
+Целевой канал синхронизации сущностей - Kafka.
+Текущий gRPC `EntityService` нужен в основном для тестирования и ручных проверок.
 
 ## Требования
 
@@ -36,28 +39,6 @@ psql "postgres://authz:authz@localhost:5432/authz?sslmode=disable" \
   -f ./db/migrations/001_init_authz_schema.sql
 ```
 
-## Заполнить пример данных (checklist)
-
-```bash
-psql "postgres://authz:authz@localhost:5432/authz?sslmode=disable" <<'SQL'
-INSERT INTO authz_entities (domain, entity_type, entity_id, attributes)
-VALUES (
-  'prod',
-  'checklist',
-  'cl-001',
-  '{
-    "title":"Onboarding checklist",
-    "author_subject":"user:author-1",
-    "allowed_subjects":{
-      "read":["user:viewer-1"],
-      "update":["user:editor-1"]
-    }
-  }'::jsonb
-)
-ON CONFLICT (domain, entity_type, entity_id) DO NOTHING;
-SQL
-```
-
 ## Запуск сервиса
 
 ```bash
@@ -76,7 +57,40 @@ go run ./cmd/server
 grpcurl -plaintext localhost:9090 list
 ```
 
-## Проверка CheckPermission
+## EntityService (тестовый путь)
+
+Upsert сущности:
+
+```bash
+grpcurl -plaintext \
+  -import-path ./api/proto \
+  -proto authz/v1/permission.proto \
+  -d '{
+    "domain":"prod",
+    "resource":{"type":"checklist","id":"cl-001"},
+    "attributes":{
+      "title":"Onboarding checklist",
+      "author_subject":"user:author-1",
+      "allowed_subjects":{
+        "read":["user:viewer-1"],
+        "update":["user:editor-1"]
+      }
+    }
+  }' \
+  localhost:9090 authz.v1.EntityService/UpsertEntity
+```
+
+Delete сущности:
+
+```bash
+grpcurl -plaintext \
+  -import-path ./api/proto \
+  -proto authz/v1/permission.proto \
+  -d '{"domain":"prod","resource":{"type":"checklist","id":"cl-001"}}' \
+  localhost:9090 authz.v1.EntityService/DeleteEntity
+```
+
+## PermissionService
 
 Автор checklist (allow):
 

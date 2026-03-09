@@ -1,3 +1,5 @@
+-- +goose Up
+-- +goose StatementBegin
 CREATE TABLE IF NOT EXISTS authz_entities (
     id BIGSERIAL PRIMARY KEY,
     domain TEXT NOT NULL,
@@ -8,3 +10,9 @@ CREATE TABLE IF NOT EXISTS authz_entities (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (domain, entity_type, entity_id)
 );
+-- +goose StatementEnd
+
+-- +goose Down
+-- +goose StatementBegin
+DROP TABLE IF EXISTS authz_entities;
+-- +goose StatementEnd

@@ -4,8 +4,15 @@ package authz.v1;
 
 option go_package = "authz/gen/authz/v1;authzv1";
 
+import "google/protobuf/struct.proto";
+
 service PermissionService {
   rpc CheckPermission(CheckPermissionRequest) returns (CheckPermissionResponse);
+}
+
+service EntityService {
+  rpc UpsertEntity(UpsertEntityRequest) returns (UpsertEntityResponse);
+  rpc DeleteEntity(DeleteEntityRequest) returns (DeleteEntityResponse);
 }
 
 message Resource {
@@ -23,4 +30,25 @@ message CheckPermissionRequest {
 message CheckPermissionResponse {
   bool allowed = 1;
   string reason = 2;
+}
+
+message UpsertEntityRequest {
+  string domain = 1;
+  Resource resource = 2;
+  google.protobuf.Struct attributes = 3;
+}
+
+message UpsertEntityResponse {
+  bool ok = 1;
+  string message = 2;
+}
+
+message DeleteEntityRequest {
+  string domain = 1;
+  Resource resource = 2;
+}
+
+message DeleteEntityResponse {
+  bool deleted = 1;
+  string message = 2;
 }

@@ -50,7 +50,43 @@ func (r *Repository) GetEntity(ctx context.Context, domain, entityType, entityID
 		}
 	}
 
-	return EntityAccess{
-		Attributes: attributes,
-	}, nil
+	return EntityAccess{Attributes: attributes}, nil
+}
+
+func (r *Repository) UpsertEntity(ctx context.Context, domain, entityType, entityID string, attributes map[string]any) error {
+	const query = `
+		INSERT INTO authz_entities (domain, entity_type, entity_id, attributes)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (domain, entity_type, entity_id)
+		DO UPDATE SET
+			attributes = EXCLUDED.attributes,
+			updated_at = now()
+	`
+
+	attributesRaw, err := json.Marshal(attributes)
+	if err != nil {
+		return fmt.Errorf("marshal attributes: %w", err)
+	}
+
+	if _, err := r.pool.Exec(ctx, query, domain, entityType, entityID, attributesRaw); err != nil {
+		return fmt.Errorf("upsert entity: %w", err)
+	}
+
+	return nil
+}
+
+func (r *Repository) DeleteEntity(ctx context.Context, domain, entityType, entityID string) (bool, error) {
+	const query = `
+		DELETE FROM authz_entities
+		WHERE domain = $1
+			AND entity_type = $2
+			AND entity_id = $3
+	`
+
+	result, err := r.pool.Exec(ctx, query, domain, entityType, entityID)
+	if err != nil {
+		return false, fmt.Errorf("delete entity: %w", err)
+	}
+
+	return result.RowsAffected() > 0, nil
 }

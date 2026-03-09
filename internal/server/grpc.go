@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"strings"
 
 	authzv1 "authz/gen/authz/v1"
 	"google.golang.org/grpc"
@@ -13,14 +14,27 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+const defaultDomain = "default"
+
 type permissionChecker interface {
 	CheckPermission(ctx context.Context, subject, entityType, entityID, action string, inputContext map[string]string) (bool, string, error)
+}
+
+type entityManager interface {
+	UpsertEntity(ctx context.Context, domain, entityType, entityID string, attributes map[string]any) error
+	DeleteEntity(ctx context.Context, domain, entityType, entityID string) (bool, error)
 }
 
 type permissionService struct {
 	authzv1.UnimplementedPermissionServiceServer
 	logger  *log.Logger
 	checker permissionChecker
+}
+
+type entityService struct {
+	authzv1.UnimplementedEntityServiceServer
+	logger  *log.Logger
+	manager entityManager
 }
 
 func (s permissionService) CheckPermission(ctx context.Context, req *authzv1.CheckPermissionRequest) (*authzv1.CheckPermissionResponse, error) {
@@ -51,15 +65,66 @@ func (s permissionService) CheckPermission(ctx context.Context, req *authzv1.Che
 		allowed,
 	)
 
-	return &authzv1.CheckPermissionResponse{
-		Allowed: allowed,
-		Reason:  reason,
-	}, nil
+	return &authzv1.CheckPermissionResponse{Allowed: allowed, Reason: reason}, nil
 }
 
-func NewGRPC(addr string, logger *log.Logger, checker permissionChecker) (*grpc.Server, net.Listener, error) {
+func (s entityService) UpsertEntity(ctx context.Context, req *authzv1.UpsertEntityRequest) (*authzv1.UpsertEntityResponse, error) {
+	resource := req.GetResource()
+	if resource == nil || strings.TrimSpace(resource.GetType()) == "" || strings.TrimSpace(resource.GetId()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "resource.type and resource.id are required")
+	}
+
+	domain := strings.TrimSpace(req.GetDomain())
+	if domain == "" {
+		domain = defaultDomain
+	}
+
+	attributes := map[string]any{}
+	if req.GetAttributes() != nil {
+		attributes = req.GetAttributes().AsMap()
+	}
+
+	if err := s.manager.UpsertEntity(ctx, domain, resource.GetType(), resource.GetId(), attributes); err != nil {
+		s.logger.Printf("upsert entity failed: %v", err)
+		return nil, status.Error(codes.Internal, "failed to upsert entity")
+	}
+
+	s.logger.Printf("entity upserted domain=%s entity_type=%s entity_id=%s", domain, resource.GetType(), resource.GetId())
+	return &authzv1.UpsertEntityResponse{Ok: true, Message: "entity upserted"}, nil
+}
+
+func (s entityService) DeleteEntity(ctx context.Context, req *authzv1.DeleteEntityRequest) (*authzv1.DeleteEntityResponse, error) {
+	resource := req.GetResource()
+	if resource == nil || strings.TrimSpace(resource.GetType()) == "" || strings.TrimSpace(resource.GetId()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "resource.type and resource.id are required")
+	}
+
+	domain := strings.TrimSpace(req.GetDomain())
+	if domain == "" {
+		domain = defaultDomain
+	}
+
+	deleted, err := s.manager.DeleteEntity(ctx, domain, resource.GetType(), resource.GetId())
+	if err != nil {
+		s.logger.Printf("delete entity failed: %v", err)
+		return nil, status.Error(codes.Internal, "failed to delete entity")
+	}
+
+	message := "entity deleted"
+	if !deleted {
+		message = "entity not found"
+	}
+
+	s.logger.Printf("entity delete domain=%s entity_type=%s entity_id=%s deleted=%t", domain, resource.GetType(), resource.GetId(), deleted)
+	return &authzv1.DeleteEntityResponse{Deleted: deleted, Message: message}, nil
+}
+
+func NewGRPC(addr string, logger *log.Logger, checker permissionChecker, manager entityManager) (*grpc.Server, net.Listener, error) {
 	if checker == nil {
 		return nil, nil, fmt.Errorf("permission checker is required")
+	}
+	if manager == nil {
+		return nil, nil, fmt.Errorf("entity manager is required")
 	}
 
 	listener, err := net.Listen("tcp", addr)
@@ -68,10 +133,8 @@ func NewGRPC(addr string, logger *log.Logger, checker permissionChecker) (*grpc.
 	}
 
 	grpcServer := grpc.NewServer()
-	authzv1.RegisterPermissionServiceServer(grpcServer, permissionService{
-		logger:  logger,
-		checker: checker,
-	})
+	authzv1.RegisterPermissionServiceServer(grpcServer, permissionService{logger: logger, checker: checker})
+	authzv1.RegisterEntityServiceServer(grpcServer, entityService{logger: logger, manager: manager})
 	reflection.Register(grpcServer)
 
 	return grpcServer, listener, nil
