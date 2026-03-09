@@ -13,20 +13,31 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-type permissionService struct {
-	authzv1.UnimplementedPermissionServiceServer
-	logger *log.Logger
+type permissionChecker interface {
+	CheckPermission(ctx context.Context, subject, resource, action string, inputContext map[string]string) (bool, string, error)
 }
 
-func (s permissionService) CheckPermission(_ context.Context, req *authzv1.CheckPermissionRequest) (*authzv1.CheckPermissionResponse, error) {
+type permissionService struct {
+	authzv1.UnimplementedPermissionServiceServer
+	logger  *log.Logger
+	checker permissionChecker
+}
+
+func (s permissionService) CheckPermission(ctx context.Context, req *authzv1.CheckPermissionRequest) (*authzv1.CheckPermissionResponse, error) {
 	if req.GetSubject() == "" || req.GetResource() == "" || req.GetAction() == "" {
 		return nil, status.Error(codes.InvalidArgument, "subject, resource and action are required")
 	}
 
-	allowed := req.GetSubject() == "admin"
-	reason := "permission denied"
-	if allowed {
-		reason = "subject has administrator access"
+	allowed, reason, err := s.checker.CheckPermission(
+		ctx,
+		req.GetSubject(),
+		req.GetResource(),
+		req.GetAction(),
+		req.GetContext(),
+	)
+	if err != nil {
+		s.logger.Printf("policy evaluation failed: %v", err)
+		return nil, status.Error(codes.Internal, "policy evaluation failed")
 	}
 
 	s.logger.Printf("permission check subject=%s resource=%s action=%s allowed=%t", req.GetSubject(), req.GetResource(), req.GetAction(), allowed)
@@ -37,14 +48,21 @@ func (s permissionService) CheckPermission(_ context.Context, req *authzv1.Check
 	}, nil
 }
 
-func NewGRPC(addr string, logger *log.Logger) (*grpc.Server, net.Listener, error) {
+func NewGRPC(addr string, logger *log.Logger, checker permissionChecker) (*grpc.Server, net.Listener, error) {
+	if checker == nil {
+		return nil, nil, fmt.Errorf("permission checker is required")
+	}
+
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, nil, fmt.Errorf("listen grpc on %s: %w", addr, err)
 	}
 
 	grpcServer := grpc.NewServer()
-	authzv1.RegisterPermissionServiceServer(grpcServer, permissionService{logger: logger})
+	authzv1.RegisterPermissionServiceServer(grpcServer, permissionService{
+		logger:  logger,
+		checker: checker,
+	})
 	reflection.Register(grpcServer)
 
 	return grpcServer, listener, nil

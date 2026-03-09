@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"authz/internal/config"
+	"authz/internal/policy"
 	"authz/internal/server"
 )
 
@@ -19,7 +20,12 @@ func main() {
 	logger := log.New(log.Writer(), "", log.LstdFlags)
 
 	httpServer := server.New(cfg.Port, logger)
-	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger)
+	engine, err := policy.NewEngine(cfg.PolicyPath)
+	if err != nil {
+		logger.Fatalf("failed to initialize opa policy engine: %v", err)
+	}
+
+	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger, engine)
 	if err != nil {
 		logger.Fatalf("failed to initialize grpc server: %v", err)
 	}

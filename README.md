@@ -1,10 +1,10 @@
 # authz
 
-Базовый Go-сервис для будущей интеграции авторизации через OPA.
+Базовый Go-сервис авторизации с проверкой прав через OPA (Rego).
 
 ## Требования
 
-- Go 1.22+
+- Go 1.25+
 
 ## Запуск
 
@@ -15,6 +15,11 @@ go run ./cmd/server
 По умолчанию сервис слушает:
 - HTTP: `:8080`
 - gRPC: `:9090`
+
+Переменные окружения:
+- `PORT` - HTTP порт (default `8080`)
+- `GRPC_PORT` - gRPC порт (default `9090`)
+- `POLICY_PATH` - путь до Rego policy (default `./policies/authz.rego`)
 
 ## Проверка
 
@@ -53,4 +58,24 @@ grpcurl -plaintext \
   "allowed": true,
   "reason": "subject has administrator access"
 }
+```
+
+Пример deny:
+
+```bash
+grpcurl -plaintext \
+  -import-path ./api/proto \
+  -proto authz/v1/permission.proto \
+  -d '{"subject":"user-1","resource":"document:123","action":"write"}' \
+  localhost:9090 authz.v1.PermissionService/CheckPermission
+```
+
+Пример allow для public ресурса:
+
+```bash
+grpcurl -plaintext \
+  -import-path ./api/proto \
+  -proto authz/v1/permission.proto \
+  -d '{"subject":"user-1","resource":"public:faq","action":"read"}' \
+  localhost:9090 authz.v1.PermissionService/CheckPermission
 ```
