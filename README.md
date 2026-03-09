@@ -62,6 +62,34 @@ go run ./cmd/server
 - `SYNC_INTERVAL=5s`
 - `SYNC_BATCH_SIZE=1000`
 
+## Покрытие тестами
+
+Покрытие считается по всему проекту (включая пакеты без собственных тестов).
+
+Построить отчет и увидеть общий процент:
+
+```bash
+make cover
+```
+
+Проверить порог (по умолчанию `40%`):
+
+```bash
+make cover-check
+```
+
+Изменить порог:
+
+```bash
+make cover-check MIN_COVERAGE=45
+```
+
+HTML-отчет с деталями:
+
+```bash
+make cover-html
+```
+
 ## gRPC Reflection
 
 ```bash

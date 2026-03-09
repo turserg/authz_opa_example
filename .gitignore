@@ -8,10 +8,11 @@ vendor/
 *.test
 *.prof
 .coverprofile
-
 # IDE
 .idea/
 *.iml
-
 # OS
 .DS_Store
+.cache/
+coverage.out
+coverage.html
