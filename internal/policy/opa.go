@@ -40,20 +40,10 @@ func NewEngine(policyPath string) (*Engine, error) {
 	}, nil
 }
 
-func (e *Engine) CheckPermission(
+func (e *Engine) Evaluate(
 	ctx context.Context,
-	subject string,
-	resource string,
-	action string,
-	inputContext map[string]string,
+	input map[string]any,
 ) (bool, string, error) {
-	input := map[string]any{
-		"subject":  subject,
-		"resource": resource,
-		"action":   action,
-		"context":  inputContext,
-	}
-
 	allow, err := evalBool(ctx, e.allowQuery, input)
 	if err != nil {
 		return false, "", err

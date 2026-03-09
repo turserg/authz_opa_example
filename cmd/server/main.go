@@ -10,9 +10,12 @@ import (
 	"syscall"
 	"time"
 
+	"authz/internal/authz"
 	"authz/internal/config"
 	"authz/internal/policy"
 	"authz/internal/server"
+	"authz/internal/storage/postgres"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -20,12 +23,29 @@ func main() {
 	logger := log.New(log.Writer(), "", log.LstdFlags)
 
 	httpServer := server.New(cfg.Port, logger)
+
+	dbPool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
+	if err != nil {
+		logger.Fatalf("failed to connect to postgres: %v", err)
+	}
+	defer dbPool.Close()
+
+	if err := dbPool.Ping(context.Background()); err != nil {
+		logger.Fatalf("failed to ping postgres: %v", err)
+	}
+
 	engine, err := policy.NewEngine(cfg.PolicyPath)
 	if err != nil {
 		logger.Fatalf("failed to initialize opa policy engine: %v", err)
 	}
 
-	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger, engine)
+	repo := postgres.NewRepository(dbPool)
+	checker, err := authz.NewChecker(engine, repo)
+	if err != nil {
+		logger.Fatalf("failed to initialize permission checker: %v", err)
+	}
+
+	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger, checker)
 	if err != nil {
 		logger.Fatalf("failed to initialize grpc server: %v", err)
 	}

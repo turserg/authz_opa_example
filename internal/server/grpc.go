@@ -14,7 +14,7 @@ import (
 )
 
 type permissionChecker interface {
-	CheckPermission(ctx context.Context, subject, resource, action string, inputContext map[string]string) (bool, string, error)
+	CheckPermission(ctx context.Context, subject, entityType, entityID, action string, inputContext map[string]string) (bool, string, error)
 }
 
 type permissionService struct {
@@ -24,14 +24,16 @@ type permissionService struct {
 }
 
 func (s permissionService) CheckPermission(ctx context.Context, req *authzv1.CheckPermissionRequest) (*authzv1.CheckPermissionResponse, error) {
-	if req.GetSubject() == "" || req.GetResource() == "" || req.GetAction() == "" {
-		return nil, status.Error(codes.InvalidArgument, "subject, resource and action are required")
+	resource := req.GetResource()
+	if req.GetSubject() == "" || resource == nil || resource.GetType() == "" || resource.GetId() == "" || req.GetAction() == "" {
+		return nil, status.Error(codes.InvalidArgument, "subject, resource.type, resource.id and action are required")
 	}
 
 	allowed, reason, err := s.checker.CheckPermission(
 		ctx,
 		req.GetSubject(),
-		req.GetResource(),
+		resource.GetType(),
+		resource.GetId(),
 		req.GetAction(),
 		req.GetContext(),
 	)
@@ -40,7 +42,14 @@ func (s permissionService) CheckPermission(ctx context.Context, req *authzv1.Che
 		return nil, status.Error(codes.Internal, "policy evaluation failed")
 	}
 
-	s.logger.Printf("permission check subject=%s resource=%s action=%s allowed=%t", req.GetSubject(), req.GetResource(), req.GetAction(), allowed)
+	s.logger.Printf(
+		"permission check subject=%s entity_type=%s entity_id=%s action=%s allowed=%t",
+		req.GetSubject(),
+		resource.GetType(),
+		resource.GetId(),
+		req.GetAction(),
+		allowed,
+	)
 
 	return &authzv1.CheckPermissionResponse{
 		Allowed: allowed,

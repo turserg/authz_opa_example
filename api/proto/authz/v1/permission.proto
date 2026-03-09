@@ -8,11 +8,16 @@ service PermissionService {
   rpc CheckPermission(CheckPermissionRequest) returns (CheckPermissionResponse);
 }
 
+message Resource {
+  string type = 1;
+  string id = 2;
+}
+
 message CheckPermissionRequest {
   string subject = 1;
-  string resource = 2;
-  string action = 3;
-  map<string, string> context = 4;
+  Resource resource = 2;
+  string action = 4;
+  map<string, string> context = 5;
 }
 
 message CheckPermissionResponse {
