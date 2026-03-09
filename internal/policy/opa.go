@@ -3,6 +3,9 @@ package policy
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"path/filepath"
+	"sort"
 
 	"github.com/open-policy-agent/opa/rego"
 )
@@ -17,19 +20,20 @@ type Engine struct {
 	reasonQuery rego.PreparedEvalQuery
 }
 
-func NewEngine(policyPath string) (*Engine, error) {
-	allow, err := rego.New(
-		rego.Query(allowQuery),
-		rego.Load([]string{policyPath}, nil),
-	).PrepareForEval(context.Background())
+func NewEngine() (*Engine, error) {
+	modules, err := loadEmbeddedModules()
+	if err != nil {
+		return nil, err
+	}
+
+	allowOptions := append([]func(*rego.Rego){rego.Query(allowQuery)}, modules...)
+	allow, err := rego.New(allowOptions...).PrepareForEval(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("prepare opa allow query: %w", err)
 	}
 
-	reason, err := rego.New(
-		rego.Query(reasonQuery),
-		rego.Load([]string{policyPath}, nil),
-	).PrepareForEval(context.Background())
+	reasonOptions := append([]func(*rego.Rego){rego.Query(reasonQuery)}, modules...)
+	reason, err := rego.New(reasonOptions...).PrepareForEval(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("prepare opa reason query: %w", err)
 	}
@@ -38,6 +42,45 @@ func NewEngine(policyPath string) (*Engine, error) {
 		allowQuery:  allow,
 		reasonQuery: reason,
 	}, nil
+}
+
+func loadEmbeddedModules() ([]func(*rego.Rego), error) {
+	var paths []string
+
+	if err := fs.WalkDir(schemasFS, "schemas", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if filepath.Ext(path) != ".rego" {
+			return nil
+		}
+
+		paths = append(paths, path)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("walk embedded schemas: %w", err)
+	}
+
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("no embedded rego schemas found")
+	}
+
+	sort.Strings(paths)
+
+	modules := make([]func(*rego.Rego), 0, len(paths))
+	for _, path := range paths {
+		content, err := fs.ReadFile(schemasFS, path)
+		if err != nil {
+			return nil, fmt.Errorf("read embedded schema %s: %w", path, err)
+		}
+
+		modules = append(modules, rego.Module(path, string(content)))
+	}
+
+	return modules, nil
 }
 
 func (e *Engine) Evaluate(

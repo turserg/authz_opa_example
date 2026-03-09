@@ -17,7 +17,7 @@ import (
 const defaultDomain = "default"
 
 type permissionChecker interface {
-	CheckPermission(ctx context.Context, subject, entityType, entityID, action string, inputContext map[string]string) (bool, string, error)
+	CheckPermission(ctx context.Context, subject, entityType, entityID, domain, action string, inputContext map[string]string) (bool, string, error)
 }
 
 type entityManager interface {
@@ -48,6 +48,7 @@ func (s permissionService) CheckPermission(ctx context.Context, req *authzv1.Che
 		req.GetSubject(),
 		resource.GetType(),
 		resource.GetId(),
+		req.GetDomain(),
 		req.GetAction(),
 		req.GetContext(),
 	)
@@ -57,10 +58,11 @@ func (s permissionService) CheckPermission(ctx context.Context, req *authzv1.Che
 	}
 
 	s.logger.Printf(
-		"permission check subject=%s entity_type=%s entity_id=%s action=%s allowed=%t",
+		"permission check subject=%s entity_type=%s entity_id=%s domain=%s action=%s allowed=%t",
 		req.GetSubject(),
 		resource.GetType(),
 		resource.GetId(),
+		req.GetDomain(),
 		req.GetAction(),
 		allowed,
 	)

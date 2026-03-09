@@ -8,7 +8,6 @@ import (
 type Config struct {
 	Port            string
 	GRPCPort        string
-	PolicyPath      string
 	DatabaseURL     string
 	ShutdownTimeout time.Duration
 }
@@ -24,11 +23,6 @@ func Load() Config {
 		grpcPort = "9090"
 	}
 
-	policyPath := os.Getenv("POLICY_PATH")
-	if policyPath == "" {
-		policyPath = "./policies/authz.rego"
-	}
-
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
 		databaseURL = "postgres://authz:authz@localhost:5432/authz?sslmode=disable"
@@ -37,7 +31,6 @@ func Load() Config {
 	return Config{
 		Port:            ":" + port,
 		GRPCPort:        ":" + grpcPort,
-		PolicyPath:      policyPath,
 		DatabaseURL:     databaseURL,
 		ShutdownTimeout: 10 * time.Second,
 	}

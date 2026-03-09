@@ -34,7 +34,7 @@ func main() {
 		logger.Fatalf("failed to ping postgres: %v", err)
 	}
 
-	engine, err := policy.NewEngine(cfg.PolicyPath)
+	engine, err := policy.NewEngine()
 	if err != nil {
 		logger.Fatalf("failed to initialize opa policy engine: %v", err)
 	}

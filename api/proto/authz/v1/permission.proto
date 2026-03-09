@@ -23,6 +23,7 @@ message Resource {
 message CheckPermissionRequest {
   string subject = 1;
   Resource resource = 2;
+  string domain = 3;
   string action = 4;
   map<string, string> context = 5;
 }

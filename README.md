@@ -5,6 +5,10 @@ Go-сервис авторизации с gRPC, OPA (Rego) и PostgreSQL.
 Целевой канал синхронизации сущностей - Kafka.
 Текущий gRPC `EntityService` нужен в основном для тестирования и ручных проверок.
 
+Rego-схемы загружаются из `embed.FS` при старте приложения.
+Файлы схем лежат в `internal/policy/schemas/*.rego`.
+Добавление новой схемы для команды: добавить новый `.rego` файл в эту директорию.
+
 ## Требования
 
 - Go 1.25+
@@ -49,7 +53,6 @@ go run ./cmd/server
 - HTTP: `:8080`
 - gRPC: `:9090`
 - `DATABASE_URL=postgres://authz:authz@localhost:5432/authz?sslmode=disable`
-- `POLICY_PATH=./policies/authz.rego`
 
 ## gRPC Reflection
 
@@ -98,7 +101,7 @@ grpcurl -plaintext \
 grpcurl -plaintext \
   -import-path ./api/proto \
   -proto authz/v1/permission.proto \
-  -d '{"subject":"user:author-1","resource":{"type":"checklist","id":"cl-001"},"action":"read","context":{"domain":"prod"}}' \
+  -d '{"subject":"user:author-1","resource":{"type":"checklist","id":"cl-001"},"domain":"prod","action":"read"}' \
   localhost:9090 authz.v1.PermissionService/CheckPermission
 ```
 
@@ -108,7 +111,7 @@ grpcurl -plaintext \
 grpcurl -plaintext \
   -import-path ./api/proto \
   -proto authz/v1/permission.proto \
-  -d '{"subject":"user:viewer-1","resource":{"type":"checklist","id":"cl-001"},"action":"read","context":{"domain":"prod"}}' \
+  -d '{"subject":"user:viewer-1","resource":{"type":"checklist","id":"cl-001"},"domain":"prod","action":"read"}' \
   localhost:9090 authz.v1.PermissionService/CheckPermission
 ```
 
@@ -118,6 +121,6 @@ grpcurl -plaintext \
 grpcurl -plaintext \
   -import-path ./api/proto \
   -proto authz/v1/permission.proto \
-  -d '{"subject":"user:other-1","resource":{"type":"checklist","id":"cl-001"},"action":"read","context":{"domain":"prod"}}' \
+  -d '{"subject":"user:other-1","resource":{"type":"checklist","id":"cl-001"},"domain":"prod","action":"read"}' \
   localhost:9090 authz.v1.PermissionService/CheckPermission
 ```

@@ -35,14 +35,17 @@ func NewChecker(engine decisionEngine, repo entityRepository) (*Checker, error) 
 	return &Checker{engine: engine, repo: repo}, nil
 }
 
-func (c *Checker) CheckPermission(ctx context.Context, subject, entityType, entityID, action string, inputContext map[string]string) (bool, string, error) {
+func (c *Checker) CheckPermission(ctx context.Context, subject, entityType, entityID, domain, action string, inputContext map[string]string) (bool, string, error) {
 	entityType = strings.TrimSpace(entityType)
 	entityID = strings.TrimSpace(entityID)
 	if entityType == "" || entityID == "" {
 		return false, "entity_type and entity_id are required", nil
 	}
 
-	domain := inputContext["domain"]
+	domain = strings.TrimSpace(domain)
+	if domain == "" {
+		domain = inputContext["domain"]
+	}
 	if domain == "" {
 		domain = defaultDomain
 	}
