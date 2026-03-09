@@ -4,40 +4,41 @@ import rego.v1
 
 default allow := false
 
-attrs := object.get(input.entity, "attributes", {})
+entities_by_domain := object.get(data.entity, input.domain, {})
+entities_by_type := object.get(entities_by_domain, input.resource.type, {})
+checklist := object.get(entities_by_type, input.resource.id, null) if {
+	input.resource.type == "checklist"
+}
 
-author_subject := object.get(attrs, "author", object.get(attrs, "author_subject", ""))
-
-members := object.get(attrs, "members", [])
-
-allowed_subjects_by_action := object.get(attrs, "allowed_subjects", {})
-
-allowed_subjects_for_action := object.get(allowed_subjects_by_action, input.action, [])
+checklist_exists if {
+	checklist != null
+}
 
 allow if {
 	input.subject == "admin"
-}
-
-allow if {
-	input.subject == author_subject
-}
-
-allow if {
-	input.subject in allowed_subjects_for_action
 }
 
 allow if {
 	input.action == "read"
-	input.subject in members
+	input.resource.type == "checklist"
+	checklist.members[_] == input.subject
 }
 
-reason := "subject is entity author" if {
-	input.subject == author_subject
-} else := "subject is admin" if {
+allow if {
+	input.resource.type == "checklist"
+	checklist.author == input.subject
+}
+
+reason := "subject is admin" if {
 	input.subject == "admin"
-} else := "subject has direct permission" if {
-	input.subject in allowed_subjects_for_action
+} else := "entity not found" if {
+	input.resource.type == "checklist"
+	not checklist_exists
+} else := "subject is checklist author" if {
+	input.resource.type == "checklist"
+	checklist.author == input.subject
 } else := "subject is checklist member" if {
 	input.action == "read"
-	input.subject in members
+	input.resource.type == "checklist"
+	checklist.members[_] == input.subject
 } else := "permission denied"

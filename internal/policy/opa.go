@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/open-policy-agent/opa/rego"
+	"github.com/open-policy-agent/opa/storage"
 )
 
 const (
@@ -18,21 +19,26 @@ const (
 type Engine struct {
 	allowQuery  rego.PreparedEvalQuery
 	reasonQuery rego.PreparedEvalQuery
+	store       storage.Store
 }
 
-func NewEngine() (*Engine, error) {
+func NewEngine(store storage.Store) (*Engine, error) {
+	if store == nil {
+		return nil, fmt.Errorf("opa store is required")
+	}
+
 	modules, err := loadEmbeddedModules()
 	if err != nil {
 		return nil, err
 	}
 
-	allowOptions := append([]func(*rego.Rego){rego.Query(allowQuery)}, modules...)
+	allowOptions := append([]func(*rego.Rego){rego.Query(allowQuery), rego.Store(store)}, modules...)
 	allow, err := rego.New(allowOptions...).PrepareForEval(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("prepare opa allow query: %w", err)
 	}
 
-	reasonOptions := append([]func(*rego.Rego){rego.Query(reasonQuery)}, modules...)
+	reasonOptions := append([]func(*rego.Rego){rego.Query(reasonQuery), rego.Store(store)}, modules...)
 	reason, err := rego.New(reasonOptions...).PrepareForEval(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("prepare opa reason query: %w", err)
@@ -41,6 +47,7 @@ func NewEngine() (*Engine, error) {
 	return &Engine{
 		allowQuery:  allow,
 		reasonQuery: reason,
+		store:       store,
 	}, nil
 }
 
@@ -87,12 +94,18 @@ func (e *Engine) Evaluate(
 	ctx context.Context,
 	input map[string]any,
 ) (bool, string, error) {
-	allow, err := evalBool(ctx, e.allowQuery, input)
+	txn, err := e.store.NewTransaction(ctx)
+	if err != nil {
+		return false, "", fmt.Errorf("open read transaction: %w", err)
+	}
+	defer e.store.Abort(ctx, txn)
+
+	allow, err := evalBool(ctx, e.allowQuery, input, txn)
 	if err != nil {
 		return false, "", err
 	}
 
-	reason, err := evalString(ctx, e.reasonQuery, input)
+	reason, err := evalString(ctx, e.reasonQuery, input, txn)
 	if err != nil {
 		return false, "", err
 	}
@@ -100,8 +113,8 @@ func (e *Engine) Evaluate(
 	return allow, reason, nil
 }
 
-func evalBool(ctx context.Context, query rego.PreparedEvalQuery, input map[string]any) (bool, error) {
-	rs, err := query.Eval(ctx, rego.EvalInput(input))
+func evalBool(ctx context.Context, query rego.PreparedEvalQuery, input map[string]any, txn storage.Transaction) (bool, error) {
+	rs, err := query.Eval(ctx, rego.EvalInput(input), rego.EvalTransaction(txn))
 	if err != nil {
 		return false, fmt.Errorf("evaluate opa bool query: %w", err)
 	}
@@ -117,8 +130,8 @@ func evalBool(ctx context.Context, query rego.PreparedEvalQuery, input map[strin
 	return value, nil
 }
 
-func evalString(ctx context.Context, query rego.PreparedEvalQuery, input map[string]any) (string, error) {
-	rs, err := query.Eval(ctx, rego.EvalInput(input))
+func evalString(ctx context.Context, query rego.PreparedEvalQuery, input map[string]any, txn storage.Transaction) (string, error) {
+	rs, err := query.Eval(ctx, rego.EvalInput(input), rego.EvalTransaction(txn))
 	if err != nil {
 		return "", fmt.Errorf("evaluate opa string query: %w", err)
 	}

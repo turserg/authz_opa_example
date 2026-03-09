@@ -14,6 +14,8 @@ import (
 	"authz/internal/config"
 	"authz/internal/policy"
 	"authz/internal/server"
+	"authz/internal/storage/manager"
+	"authz/internal/storage/opastore"
 	"authz/internal/storage/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -34,18 +36,43 @@ func main() {
 		logger.Fatalf("failed to ping postgres: %v", err)
 	}
 
-	engine, err := policy.NewEngine()
+	repo := postgres.NewRepository(dbPool)
+
+	opaStore := opastore.NewStore()
+	entities, err := repo.ListEntities(context.Background())
+	if err != nil {
+		logger.Fatalf("failed to preload entities from postgres: %v", err)
+	}
+	records := make([]opastore.EntityRecord, 0, len(entities))
+	for _, entity := range entities {
+		records = append(records, opastore.EntityRecord{
+			Domain:     entity.Domain,
+			EntityType: entity.EntityType,
+			EntityID:   entity.EntityID,
+			Attributes: entity.Attributes,
+		})
+	}
+	if err := opaStore.ReplaceAll(context.Background(), records); err != nil {
+		logger.Fatalf("failed to preload opa in-memory store: %v", err)
+	}
+	logger.Printf("preloaded %d entities into opa in-memory store", len(entities))
+
+	engine, err := policy.NewEngine(opaStore.OPAStore())
 	if err != nil {
 		logger.Fatalf("failed to initialize opa policy engine: %v", err)
 	}
 
-	repo := postgres.NewRepository(dbPool)
-	checker, err := authz.NewChecker(engine, repo)
+	checker, err := authz.NewChecker(engine)
 	if err != nil {
 		logger.Fatalf("failed to initialize permission checker: %v", err)
 	}
 
-	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger, checker, repo)
+	entityManager, err := manager.NewManager(repo, opaStore)
+	if err != nil {
+		logger.Fatalf("failed to initialize entity manager: %v", err)
+	}
+
+	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger, checker, entityManager)
 	if err != nil {
 		logger.Fatalf("failed to initialize grpc server: %v", err)
 	}

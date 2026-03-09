@@ -16,6 +16,13 @@ type EntityAccess struct {
 	Attributes map[string]any
 }
 
+type EntityRecord struct {
+	Domain     string
+	EntityType string
+	EntityID   string
+	Attributes map[string]any
+}
+
 type Repository struct {
 	pool *pgxpool.Pool
 }
@@ -51,6 +58,57 @@ func (r *Repository) GetEntity(ctx context.Context, domain, entityType, entityID
 	}
 
 	return EntityAccess{Attributes: attributes}, nil
+}
+
+func (r *Repository) ListEntities(ctx context.Context) ([]EntityRecord, error) {
+	const query = `
+		SELECT
+			e.domain,
+			e.entity_type,
+			e.entity_id,
+			e.attributes
+		FROM authz_entities e
+	`
+
+	rows, err := r.pool.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("query entities: %w", err)
+	}
+	defer rows.Close()
+
+	entities := make([]EntityRecord, 0)
+	for rows.Next() {
+		var (
+			domain        string
+			entityType    string
+			entityID      string
+			attributesRaw []byte
+		)
+
+		if err := rows.Scan(&domain, &entityType, &entityID, &attributesRaw); err != nil {
+			return nil, fmt.Errorf("scan entity row: %w", err)
+		}
+
+		attributes := map[string]any{}
+		if len(attributesRaw) > 0 {
+			if err := json.Unmarshal(attributesRaw, &attributes); err != nil {
+				return nil, fmt.Errorf("decode entity attributes: %w", err)
+			}
+		}
+
+		entities = append(entities, EntityRecord{
+			Domain:     domain,
+			EntityType: entityType,
+			EntityID:   entityID,
+			Attributes: attributes,
+		})
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate entity rows: %w", err)
+	}
+
+	return entities, nil
 }
 
 func (r *Repository) UpsertEntity(ctx context.Context, domain, entityType, entityID string, attributes map[string]any) error {
