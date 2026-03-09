@@ -1,0 +1,17 @@
+# Binaries
+bin/
+*.exe
+*.out
+
+# Go
+vendor/
+*.test
+*.prof
+.coverprofile
+
+# IDE
+.idea/
+*.iml
+
+# OS
+.DS_Store
