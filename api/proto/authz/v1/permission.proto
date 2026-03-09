@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package authz.v1;
+
+option go_package = "authz/gen/authz/v1;authzv1";
+
+service PermissionService {
+  rpc CheckPermission(CheckPermissionRequest) returns (CheckPermissionResponse);
+}
+
+message CheckPermissionRequest {
+  string subject = 1;
+  string resource = 2;
+  string action = 3;
+  map<string, string> context = 4;
+}
+
+message CheckPermissionResponse {
+  bool allowed = 1;
+  string reason = 2;
+}

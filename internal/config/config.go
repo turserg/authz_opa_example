@@ -7,6 +7,7 @@ import (
 
 type Config struct {
 	Port            string
+	GRPCPort        string
 	ShutdownTimeout time.Duration
 }
 
@@ -16,8 +17,14 @@ func Load() Config {
 		port = "8080"
 	}
 
+	grpcPort := os.Getenv("GRPC_PORT")
+	if grpcPort == "" {
+		grpcPort = "9090"
+	}
+
 	return Config{
 		Port:            ":" + port,
+		GRPCPort:        ":" + grpcPort,
 		ShutdownTimeout: 10 * time.Second,
 	}
 }
