@@ -10,6 +10,6 @@ import (
 	_ "authz/internal/storage/postgres"
 	_ "authz/internal/transport/grpcserver"
 	_ "authz/internal/transport/httpserver"
+	_ "authz/internal/usecase/entitiesync"
 	_ "authz/internal/usecase/entity"
-	_ "authz/internal/usecase/sync"
 )

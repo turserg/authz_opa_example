@@ -15,6 +15,14 @@ type EntityRecord struct {
 	Attributes map[string]any
 }
 
+type ChangeRecord struct {
+	Domain     string
+	EntityType string
+	EntityID   string
+	Attributes map[string]any
+	Deleted    bool
+}
+
 type Store struct {
 	store storage.Store
 }
@@ -70,6 +78,46 @@ func (s *Store) ReplaceAll(ctx context.Context, entities []EntityRecord) error {
 	return nil
 }
 
+func (s *Store) ApplyChanges(ctx context.Context, changes []ChangeRecord) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	txn, err := s.store.NewTransaction(ctx, storage.WriteParams)
+	if err != nil {
+		return fmt.Errorf("open write transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			s.store.Abort(ctx, txn)
+		}
+	}()
+
+	for _, change := range changes {
+		if change.Deleted {
+			if _, err := s.deleteInTransaction(ctx, txn, change.Domain, change.EntityType, change.EntityID); err != nil {
+				return err
+			}
+			continue
+		}
+
+		if err := s.upsertInTransaction(ctx, txn, change.Domain, change.EntityType, change.EntityID, change.Attributes); err != nil {
+			return err
+		}
+	}
+
+	if err := s.store.Commit(ctx, txn); err != nil {
+		return fmt.Errorf("commit apply changes in opa store: %w", err)
+	}
+	committed = true
+
+	return nil
+}
+
 func (s *Store) Upsert(domain, entityType, entityID string, attributes map[string]any) error {
 	ctx := context.Background()
 	txn, err := s.store.NewTransaction(ctx, storage.WriteParams)
@@ -83,6 +131,45 @@ func (s *Store) Upsert(domain, entityType, entityID string, attributes map[strin
 		}
 	}()
 
+	if err := s.upsertInTransaction(ctx, txn, domain, entityType, entityID, attributes); err != nil {
+		return err
+	}
+
+	if err := s.store.Commit(ctx, txn); err != nil {
+		return fmt.Errorf("commit upsert in opa store: %w", err)
+	}
+	committed = true
+
+	return nil
+}
+
+func (s *Store) Delete(domain, entityType, entityID string) (bool, error) {
+	ctx := context.Background()
+	txn, err := s.store.NewTransaction(ctx, storage.WriteParams)
+	if err != nil {
+		return false, fmt.Errorf("open write transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			s.store.Abort(ctx, txn)
+		}
+	}()
+
+	deleted, err := s.deleteInTransaction(ctx, txn, domain, entityType, entityID)
+	if err != nil {
+		return false, err
+	}
+
+	if err := s.store.Commit(ctx, txn); err != nil {
+		return false, fmt.Errorf("commit delete in opa store: %w", err)
+	}
+	committed = true
+
+	return deleted, nil
+}
+
+func (s *Store) upsertInTransaction(ctx context.Context, txn storage.Transaction, domain, entityType, entityID string, attributes map[string]any) error {
 	domainPath := storage.Path{"entity", domain}
 	exists, err := pathExists(ctx, s.store, txn, domainPath)
 	if err != nil {
@@ -119,27 +206,10 @@ func (s *Store) Upsert(domain, entityType, entityID string, attributes map[strin
 		return fmt.Errorf("upsert entity in opa store: %w", err)
 	}
 
-	if err := s.store.Commit(ctx, txn); err != nil {
-		return fmt.Errorf("commit upsert in opa store: %w", err)
-	}
-	committed = true
-
 	return nil
 }
 
-func (s *Store) Delete(domain, entityType, entityID string) (bool, error) {
-	ctx := context.Background()
-	txn, err := s.store.NewTransaction(ctx, storage.WriteParams)
-	if err != nil {
-		return false, fmt.Errorf("open write transaction: %w", err)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			s.store.Abort(ctx, txn)
-		}
-	}()
-
+func (s *Store) deleteInTransaction(ctx context.Context, txn storage.Transaction, domain, entityType, entityID string) (bool, error) {
 	path := storage.Path{"entity", domain, entityType, entityID}
 	if err := s.store.Write(ctx, txn, storage.RemoveOp, path, nil); err != nil {
 		if storage.IsNotFound(err) {
@@ -147,11 +217,6 @@ func (s *Store) Delete(domain, entityType, entityID string) (bool, error) {
 		}
 		return false, fmt.Errorf("delete entity from opa store: %w", err)
 	}
-
-	if err := s.store.Commit(ctx, txn); err != nil {
-		return false, fmt.Errorf("commit delete in opa store: %w", err)
-	}
-	committed = true
 
 	return true, nil
 }

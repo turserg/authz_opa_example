@@ -16,8 +16,8 @@ import (
 	"authz/internal/storage/postgres"
 	grpcserver "authz/internal/transport/grpcserver"
 	httpserver "authz/internal/transport/httpserver"
+	"authz/internal/usecase/entitiesync"
 	"authz/internal/usecase/entity"
-	"authz/internal/usecase/sync"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 )
@@ -97,7 +97,7 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 
 	syncService, err := entitiesync.NewService(
 		entitySyncRepositoryAdapter{repo: repo},
-		opaStore,
+		entitySyncStoreAdapter{store: opaStore},
 		logger,
 		entitiesync.Cursor{UpdatedAt: initialCursorUpdatedAt, ID: initialCursorID},
 		cfg.SyncInterval,
@@ -212,4 +212,23 @@ func (a entitySyncRepositoryAdapter) ListEntityChanges(ctx context.Context, sinc
 	}
 
 	return result, nil
+}
+
+type entitySyncStoreAdapter struct {
+	store *opastore.Store
+}
+
+func (a entitySyncStoreAdapter) ApplyChanges(ctx context.Context, changes []entitiesync.EntityRecord) error {
+	converted := make([]opastore.ChangeRecord, 0, len(changes))
+	for _, change := range changes {
+		converted = append(converted, opastore.ChangeRecord{
+			Domain:     change.Domain,
+			EntityType: change.EntityType,
+			EntityID:   change.EntityID,
+			Attributes: change.Attributes,
+			Deleted:    change.DeletedAt != nil,
+		})
+	}
+
+	return a.store.ApplyChanges(ctx, converted)
 }

@@ -13,8 +13,7 @@ type repository interface {
 }
 
 type store interface {
-	Upsert(domain, entityType, entityID string, attributes map[string]any) error
-	Delete(domain, entityType, entityID string) (bool, error)
+	ApplyChanges(ctx context.Context, changes []EntityRecord) error
 }
 
 type EntityRecord struct {
@@ -123,19 +122,11 @@ func (s *Service) SyncOnce(ctx context.Context) error {
 			return nil
 		}
 
-		for _, change := range changes {
-			if change.DeletedAt != nil {
-				if _, err := s.store.Delete(change.Domain, change.EntityType, change.EntityID); err != nil {
-					return fmt.Errorf("delete entity in store domain=%s type=%s id=%s: %w", change.Domain, change.EntityType, change.EntityID, err)
-				}
-			} else {
-				if err := s.store.Upsert(change.Domain, change.EntityType, change.EntityID, change.Attributes); err != nil {
-					return fmt.Errorf("upsert entity in store domain=%s type=%s id=%s: %w", change.Domain, change.EntityType, change.EntityID, err)
-				}
-			}
-
-			s.advanceCursor(Cursor{UpdatedAt: change.UpdatedAt, ID: change.ID})
+		if err := s.store.ApplyChanges(ctx, changes); err != nil {
+			return fmt.Errorf("apply entity changes in store: %w", err)
 		}
+		last := changes[len(changes)-1]
+		s.advanceCursor(Cursor{UpdatedAt: last.UpdatedAt, ID: last.ID})
 
 		s.onSuccess(len(changes))
 

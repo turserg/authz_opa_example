@@ -86,3 +86,62 @@ func TestDelete(t *testing.T) {
 	}
 }
 
+func TestApplyChanges(t *testing.T) {
+	s := NewStore()
+	err := s.ApplyChanges(context.Background(), []ChangeRecord{
+		{
+			Domain:     "checks",
+			EntityType: "checklist",
+			EntityID:   "1",
+			Attributes: map[string]any{"author": "u1"},
+		},
+		{
+			Domain:     "checks",
+			EntityType: "checklist",
+			EntityID:   "2",
+			Attributes: map[string]any{"author": "u2"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("apply upsert changes: %v", err)
+	}
+
+	v := readAt(t, s, storage.Path{"entity", "checks", "checklist", "1"})
+	if v.(map[string]any)["author"] != "u1" {
+		t.Fatalf("unexpected attributes for entity 1: %v", v)
+	}
+	v = readAt(t, s, storage.Path{"entity", "checks", "checklist", "2"})
+	if v.(map[string]any)["author"] != "u2" {
+		t.Fatalf("unexpected attributes for entity 2: %v", v)
+	}
+
+	err = s.ApplyChanges(context.Background(), []ChangeRecord{
+		{
+			Domain:     "checks",
+			EntityType: "checklist",
+			EntityID:   "1",
+			Deleted:    true,
+		},
+		{
+			Domain:     "checks",
+			EntityType: "checklist",
+			EntityID:   "3",
+			Deleted:    true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("apply delete changes: %v", err)
+	}
+
+	ctx := context.Background()
+	txn, err := s.OPAStore().NewTransaction(ctx)
+	if err != nil {
+		t.Fatalf("new read txn: %v", err)
+	}
+	defer s.OPAStore().Abort(ctx, txn)
+
+	_, err = s.OPAStore().Read(ctx, txn, storage.Path{"entity", "checks", "checklist", "1"})
+	if !storage.IsNotFound(err) {
+		t.Fatalf("expected entity 1 to be deleted, got err=%v", err)
+	}
+}
