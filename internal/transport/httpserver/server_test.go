@@ -1,4 +1,4 @@
-package server
+package httpserver
 
 import (
 	"io"
@@ -26,4 +26,3 @@ func TestHealthz(t *testing.T) {
 		t.Fatalf("unexpected body: %s", w.Body.String())
 	}
 }
-

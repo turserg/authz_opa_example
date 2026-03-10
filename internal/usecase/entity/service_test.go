@@ -1,4 +1,4 @@
-package manager
+package entitysvc
 
 import (
 	"context"
@@ -78,17 +78,17 @@ func (s *storeStub) Delete(domain, entityType, entityID string) (bool, error) {
 	return s.deleteResult, s.deleteErr
 }
 
-func TestNewManager_Validation(t *testing.T) {
+func TestNewValidation(t *testing.T) {
 	store := &storeStub{}
 	db := &dbStub{}
 
-	if _, err := NewManager(nil, store); err == nil {
+	if _, err := New(nil, store); err == nil {
 		t.Fatal("expected error when db is nil")
 	}
-	if _, err := NewManager(db, nil); err == nil {
+	if _, err := New(db, nil); err == nil {
 		t.Fatal("expected error when store is nil")
 	}
-	if _, err := NewManager(db, store); err != nil {
+	if _, err := New(db, store); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 }
@@ -97,7 +97,7 @@ func TestUpsertEntity_Success(t *testing.T) {
 	ctx := context.WithValue(context.Background(), "key", "value")
 	db := &dbStub{}
 	store := &storeStub{}
-	m, err := NewManager(db, store)
+	m, err := New(db, store)
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestUpsertEntity_DBError(t *testing.T) {
 	dbErr := errors.New("db failed")
 	db := &dbStub{upsertErr: dbErr}
 	store := &storeStub{}
-	m, err := NewManager(db, store)
+	m, err := New(db, store)
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestUpsertEntity_StoreErrorWrapped(t *testing.T) {
 	storeErr := errors.New("store failed")
 	db := &dbStub{}
 	store := &storeStub{upsertErr: storeErr}
-	m, err := NewManager(db, store)
+	m, err := New(db, store)
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestDeleteEntity_DBError(t *testing.T) {
 	dbErr := errors.New("db failed")
 	db := &dbStub{deleteErr: dbErr}
 	store := &storeStub{}
-	m, err := NewManager(db, store)
+	m, err := New(db, store)
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestDeleteEntity_DBError(t *testing.T) {
 func TestDeleteEntity_NotDeletedInDB(t *testing.T) {
 	db := &dbStub{deleteResult: false}
 	store := &storeStub{}
-	m, err := NewManager(db, store)
+	m, err := New(db, store)
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestDeleteEntity_NotDeletedInDB(t *testing.T) {
 func TestDeleteEntity_Success(t *testing.T) {
 	db := &dbStub{deleteResult: true}
 	store := &storeStub{deleteResult: true}
-	m, err := NewManager(db, store)
+	m, err := New(db, store)
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestDeleteEntity_StoreErrorWrapped(t *testing.T) {
 	storeErr := errors.New("store failed")
 	db := &dbStub{deleteResult: true}
 	store := &storeStub{deleteErr: storeErr}
-	m, err := NewManager(db, store)
+	m, err := New(db, store)
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
 	}

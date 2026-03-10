@@ -2,8 +2,8 @@
 
 MIN_COVERAGE ?= 40.0
 GOCACHE_DIR := $(CURDIR)/.cache/go-build
-COVERPKG := ./gen/authz/v1,./internal/app,./internal/authz,./internal/config,./internal/entitiesync,./internal/policy,./internal/server,./internal/storage/manager,./internal/storage/opastore,./internal/storage/postgres
-TEST_PKGS := ./internal/entitiesync ./internal/policy ./internal/storage/manager ./internal/authz ./internal/config ./internal/storage/opastore ./internal/server ./internal/projectcov
+COVERPKG := ./gen/authz/v1,./internal/app,./internal/authz,./internal/config,./internal/usecase/entity,./internal/usecase/sync,./internal/policy,./internal/storage/opastore,./internal/storage/postgres,./internal/transport/grpcserver,./internal/transport/httpserver
+TEST_PKGS := ./internal/usecase/sync ./internal/policy ./internal/usecase/entity ./internal/authz ./internal/config ./internal/storage/opastore ./internal/transport/grpcserver ./internal/transport/httpserver ./internal/projectcov
 
 test:
 	go test ./...

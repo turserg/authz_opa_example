@@ -11,12 +11,13 @@ import (
 
 	"authz/internal/authz"
 	"authz/internal/config"
-	"authz/internal/entitiesync"
 	"authz/internal/policy"
-	"authz/internal/server"
-	"authz/internal/storage/manager"
 	"authz/internal/storage/opastore"
 	"authz/internal/storage/postgres"
+	grpcserver "authz/internal/transport/grpcserver"
+	httpserver "authz/internal/transport/httpserver"
+	"authz/internal/usecase/entity"
+	"authz/internal/usecase/sync"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 )
@@ -88,7 +89,7 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 		return nil, fmt.Errorf("initialize permission checker: %w", err)
 	}
 
-	entityManager, err := manager.NewManager(repo, opaStore)
+	entityManager, err := entitysvc.New(repo, opaStore)
 	if err != nil {
 		dbPool.Close()
 		return nil, fmt.Errorf("initialize entity manager: %w", err)
@@ -112,8 +113,8 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 		return nil, fmt.Errorf("initial entity sync: %w", err)
 	}
 
-	httpServer := server.New(cfg.Port, logger)
-	grpcServer, grpcListener, err := server.NewGRPC(cfg.GRPCPort, logger, checker, entityManager)
+	httpServer := httpserver.New(cfg.Port, logger)
+	grpcServer, grpcListener, err := grpcserver.NewGRPC(cfg.GRPCPort, logger, checker, entityManager)
 	if err != nil {
 		dbPool.Close()
 		return nil, fmt.Errorf("initialize grpc server: %w", err)
