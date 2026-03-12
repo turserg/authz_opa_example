@@ -18,6 +18,7 @@ import (
 	httpserver "authz/internal/transport/httpserver"
 	"authz/internal/usecase/entitiesync"
 	"authz/internal/usecase/entity"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 )
@@ -37,13 +38,39 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 		return nil, fmt.Errorf("logger is required")
 	}
 
-	dbPool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
+	var (
+		dbPool       *pgxpool.Pool
+		httpServer   *http.Server
+		grpcServer   *grpc.Server
+		grpcListener net.Listener
+		err          error
+	)
+
+	cleanup := true
+	defer func() {
+		if !cleanup {
+			return
+		}
+		if grpcServer != nil {
+			grpcServer.Stop()
+		}
+		if grpcListener != nil {
+			_ = grpcListener.Close()
+		}
+		if httpServer != nil {
+			_ = httpServer.Close()
+		}
+		if dbPool != nil {
+			dbPool.Close()
+		}
+	}()
+
+	dbPool, err = pgxpool.New(context.Background(), cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("connect to postgres: %w", err)
 	}
 
 	if err := dbPool.Ping(context.Background()); err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
 
@@ -52,13 +79,11 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 
 	initialCursorUpdatedAt, initialCursorID, err := repo.LatestCursor(context.Background())
 	if err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("read latest sync cursor: %w", err)
 	}
 
 	entities, err := repo.ListActiveEntities(context.Background())
 	if err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("preload active entities: %w", err)
 	}
 
@@ -72,26 +97,22 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 		})
 	}
 	if err := opaStore.ReplaceAll(context.Background(), records); err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("preload opa in-memory store: %w", err)
 	}
 	logger.Printf("preloaded %d active entities into opa in-memory store", len(entities))
 
 	engine, err := policy.NewEngine(opaStore.OPAStore())
 	if err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("initialize opa policy engine: %w", err)
 	}
 
 	checker, err := authz.NewChecker(engine)
 	if err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("initialize permission checker: %w", err)
 	}
 
 	entityManager, err := entitysvc.New(repo, opaStore)
 	if err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("initialize entity manager: %w", err)
 	}
 
@@ -104,27 +125,23 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 		cfg.SyncBatchSize,
 	)
 	if err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("initialize entity sync service: %w", err)
 	}
 
 	if err := syncService.SyncOnce(context.Background()); err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("initial entity sync: %w", err)
 	}
 
-	httpServer, err := httpserver.New(cfg.Port, logger, checker, entityManager)
+	httpServer, err = httpserver.New(cfg.Port, logger, checker, entityManager)
 	if err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("initialize http server: %w", err)
 	}
-	grpcServer, grpcListener, err := grpcserver.NewGRPC(cfg.GRPCPort, logger, checker, entityManager)
+	grpcServer, grpcListener, err = grpcserver.NewGRPC(cfg.GRPCPort, logger, checker, entityManager)
 	if err != nil {
-		dbPool.Close()
 		return nil, fmt.Errorf("initialize grpc server: %w", err)
 	}
 
-	return &App{
+	app := &App{
 		cfg:          cfg,
 		logger:       logger,
 		dbPool:       dbPool,
@@ -132,7 +149,10 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 		grpcServer:   grpcServer,
 		grpcListener: grpcListener,
 		syncService:  syncService,
-	}, nil
+	}
+	cleanup = false
+
+	return app, nil
 }
 
 func (a *App) Run(ctx context.Context) error {
@@ -167,8 +187,9 @@ func (a *App) Run(ctx context.Context) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), a.cfg.ShutdownTimeout)
 	defer cancel()
 
+	var shutdownErr error
 	if err := a.httpServer.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("graceful http shutdown failed: %w", err)
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("graceful http shutdown failed: %w", err))
 	}
 
 	grpcStopped := make(chan struct{})
@@ -182,6 +203,12 @@ func (a *App) Run(ctx context.Context) error {
 	case <-time.After(a.cfg.ShutdownTimeout):
 		a.logger.Println("grpc graceful shutdown timeout reached, forcing stop")
 		a.grpcServer.Stop()
+	}
+	if err := a.grpcListener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("close grpc listener: %w", err))
+	}
+	if shutdownErr != nil {
+		return shutdownErr
 	}
 
 	if serveErr != nil {
