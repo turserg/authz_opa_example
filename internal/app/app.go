@@ -113,7 +113,11 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 		return nil, fmt.Errorf("initial entity sync: %w", err)
 	}
 
-	httpServer := httpserver.New(cfg.Port, logger)
+	httpServer, err := httpserver.New(cfg.Port, logger, checker, entityManager)
+	if err != nil {
+		dbPool.Close()
+		return nil, fmt.Errorf("initialize http server: %w", err)
+	}
 	grpcServer, grpcListener, err := grpcserver.NewGRPC(cfg.GRPCPort, logger, checker, entityManager)
 	if err != nil {
 		dbPool.Close()

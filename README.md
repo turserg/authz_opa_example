@@ -96,6 +96,57 @@ make cover-html
 grpcurl -plaintext localhost:9090 list
 ```
 
+## HTTP API
+
+Проверка прав:
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/permissions/check \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "subject":"user:author-1",
+    "resource":{"type":"checklist","id":"cl-001"},
+    "domain":"prod",
+    "action":"read"
+  }'
+```
+
+Batch проверка прав:
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/permissions/check:batch \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "items":[
+      {"key":"1","request":{"subject":"user:author-1","resource":{"type":"checklist","id":"cl-001"},"domain":"prod","action":"read"}},
+      {"key":"2","request":{"subject":"user:other-1","resource":{"type":"checklist","id":"cl-001"},"domain":"prod","action":"read"}}
+    ]
+  }'
+```
+
+Upsert сущности:
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/entities/upsert \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "domain":"prod",
+    "resource":{"type":"checklist","id":"cl-001"},
+    "attributes":{"author":"user:author-1","members":["user:viewer-1"]}
+  }'
+```
+
+Delete сущности:
+
+```bash
+curl -sS -X POST http://localhost:8080/v1/entities/delete \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "domain":"prod",
+    "resource":{"type":"checklist","id":"cl-001"}
+  }'
+```
+
 ## EntityService (тестовый путь)
 
 Upsert сущности:
