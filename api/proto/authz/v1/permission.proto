@@ -6,6 +6,7 @@ option go_package = "authz/gen/authz/v1;authzv1";
 
 import "google/protobuf/struct.proto";
 import "google/api/annotations.proto";
+import "validate/validate.proto";
 
 service PermissionService {
   rpc CheckPermission(CheckPermissionRequest) returns (CheckPermissionResponse) {
@@ -17,7 +18,7 @@ service PermissionService {
 
   rpc BatchCheckPermission(BatchCheckPermissionRequest) returns (BatchCheckPermissionResponse) {
     option (google.api.http) = {
-      post: "/v1/permissions/check:batch"
+      post: "/v1/permissions/check-batch"
       body: "*"
     };
   }
@@ -29,15 +30,15 @@ service EntityService {
 }
 
 message Resource {
-  string type = 1;
-  string id = 2;
+  string type = 1 [(validate.rules).string = {min_len: 1}];
+  string id = 2 [(validate.rules).string = {min_len: 1}];
 }
 
 message CheckPermissionRequest {
-  string subject = 1;
-  Resource resource = 2;
+  string subject = 1 [(validate.rules).string = {min_len: 1}];
+  Resource resource = 2 [(validate.rules).message.required = true];
   string domain = 3;
-  string action = 4;
+  string action = 4 [(validate.rules).string = {min_len: 1}];
   map<string, string> context = 5;
 }
 
@@ -47,12 +48,17 @@ message CheckPermissionResponse {
 }
 
 message BatchCheckPermissionRequest {
-  repeated BatchCheckPermissionItem items = 1;
+  repeated BatchCheckPermissionItem items = 1 [
+    (validate.rules).repeated = {
+      min_items: 1
+      items: {message: {skip: true}}
+    }
+  ];
 }
 
 message BatchCheckPermissionItem {
-  string key = 1;
-  CheckPermissionRequest request = 2;
+  string key = 1 [(validate.rules).string = {min_len: 1}];
+  CheckPermissionRequest request = 2 [(validate.rules).message = {required: true, skip: true}];
 }
 
 message BatchCheckPermissionError {

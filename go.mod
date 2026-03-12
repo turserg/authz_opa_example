@@ -3,6 +3,7 @@ module authz
 go 1.25.0
 
 require (
+	github.com/envoyproxy/protoc-gen-validate v1.3.0
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.7
 	github.com/jackc/pgx/v5 v5.8.0
 	github.com/open-policy-agent/opa v1.14.1

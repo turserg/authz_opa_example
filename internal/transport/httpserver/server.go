@@ -24,6 +24,7 @@ const (
 	internalUpsertErrorMessage       = "failed to upsert entity"
 	internalDeleteErrorMessage       = "failed to delete entity"
 	invalidCheckMessage              = "subject, resource.type, resource.id and action are required"
+	invalidBatchCheckMessage         = "items are required"
 	invalidEntityMessage             = "resource.type and resource.id are required"
 )
 
@@ -97,13 +98,22 @@ func (s permissionGatewayService) CheckPermission(ctx context.Context, req *auth
 }
 
 func (s permissionGatewayService) BatchCheckPermission(ctx context.Context, req *authzv1.BatchCheckPermissionRequest) (*authzv1.BatchCheckPermissionResponse, error) {
-	if req == nil {
-		return nil, status.Error(codes.InvalidArgument, "items are required")
+	if err := validateBatchCheckPermissionRequest(req); err != nil {
+		return nil, err
 	}
 
 	pairs := make([]*authzv1.BatchCheckPermissionPair, 0, len(req.GetItems()))
 	for idx, item := range req.GetItems() {
 		pair := &authzv1.BatchCheckPermissionPair{Key: item.GetKey()}
+
+		if err := validateBatchCheckPermissionItem(item); err != nil {
+			st, _ := status.FromError(err)
+			pair.Result = &authzv1.BatchCheckPermissionPair_Error{
+				Error: &authzv1.BatchCheckPermissionError{Message: st.Message()},
+			}
+			pairs = append(pairs, pair)
+			continue
+		}
 
 		resp, err := s.evaluatePermission(ctx, item.GetRequest())
 		if err == nil {
@@ -129,15 +139,11 @@ func (s permissionGatewayService) BatchCheckPermission(ctx context.Context, req 
 }
 
 func (s permissionGatewayService) evaluatePermission(ctx context.Context, req *authzv1.CheckPermissionRequest) (*authzv1.CheckPermissionResponse, error) {
-	if req == nil {
-		return nil, status.Error(codes.InvalidArgument, invalidCheckMessage)
+	if err := validateCheckPermissionRequest(req); err != nil {
+		return nil, err
 	}
 
 	resource := req.GetResource()
-	if req.GetSubject() == "" || resource == nil || resource.GetType() == "" || resource.GetId() == "" || req.GetAction() == "" {
-		return nil, status.Error(codes.InvalidArgument, invalidCheckMessage)
-	}
-
 	allowed, reason, err := s.checker.CheckPermission(
 		ctx,
 		req.GetSubject(),
@@ -153,6 +159,36 @@ func (s permissionGatewayService) evaluatePermission(ctx context.Context, req *a
 	}
 
 	return &authzv1.CheckPermissionResponse{Allowed: allowed, Reason: reason}, nil
+}
+
+func validateCheckPermissionRequest(req *authzv1.CheckPermissionRequest) error {
+	if req == nil {
+		return status.Error(codes.InvalidArgument, invalidCheckMessage)
+	}
+	if err := req.ValidateAll(); err != nil {
+		return status.Error(codes.InvalidArgument, invalidCheckMessage)
+	}
+	return nil
+}
+
+func validateBatchCheckPermissionRequest(req *authzv1.BatchCheckPermissionRequest) error {
+	if req == nil {
+		return status.Error(codes.InvalidArgument, invalidBatchCheckMessage)
+	}
+	if err := req.ValidateAll(); err != nil {
+		return status.Error(codes.InvalidArgument, invalidBatchCheckMessage)
+	}
+	return nil
+}
+
+func validateBatchCheckPermissionItem(item *authzv1.BatchCheckPermissionItem) error {
+	if item == nil {
+		return status.Error(codes.InvalidArgument, "item is required")
+	}
+	if err := item.ValidateAll(); err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	return nil
 }
 
 func (h handlers) handleUpsertEntity(w http.ResponseWriter, r *http.Request) {

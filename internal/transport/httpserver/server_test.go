@@ -185,7 +185,7 @@ func TestBatchCheckPermissionHTTP(t *testing.T) {
 	checker := &checkerStub{allowed: true, reason: "ok"}
 	srv := newTestServer(t, checker, nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/permissions/check:batch", strings.NewReader(`{
+	req := httptest.NewRequest(http.MethodPost, "/v1/permissions/check-batch", strings.NewReader(`{
 		"items":[
 			{"key":"1","request":{"subject":"u1","resource":{"type":"checklist","id":"1"},"action":"read"}},
 			{"key":"2","request":{"subject":"u2","resource":{"type":"checklist","id":""},"action":"read"}}

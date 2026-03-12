@@ -114,7 +114,7 @@ curl -sS -X POST http://localhost:8080/v1/permissions/check \
 Batch проверка прав:
 
 ```bash
-curl -sS -X POST http://localhost:8080/v1/permissions/check:batch \
+curl -sS -X POST http://localhost:8080/v1/permissions/check-batch \
   -H 'Content-Type: application/json' \
   -d '{
     "items":[

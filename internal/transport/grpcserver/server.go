@@ -16,6 +16,7 @@ import (
 
 const defaultDomain = "default"
 const invalidCheckPermissionMessage = "subject, resource.type, resource.id and action are required"
+const invalidBatchCheckPermissionMessage = "items are required"
 
 type permissionChecker interface {
 	CheckPermission(ctx context.Context, subject, entityType, entityID, domain, action string, inputContext map[string]string) (bool, string, error)
@@ -43,14 +44,23 @@ func (s permissionService) CheckPermission(ctx context.Context, req *authzv1.Che
 }
 
 func (s permissionService) BatchCheckPermission(ctx context.Context, req *authzv1.BatchCheckPermissionRequest) (*authzv1.BatchCheckPermissionResponse, error) {
-	if req == nil {
-		return nil, status.Error(codes.InvalidArgument, "items are required")
+	if err := validateBatchCheckPermissionRequest(req); err != nil {
+		return nil, err
 	}
 
 	pairs := make([]*authzv1.BatchCheckPermissionPair, 0, len(req.GetItems()))
 	for idx, item := range req.GetItems() {
 		pair := &authzv1.BatchCheckPermissionPair{
 			Key: item.GetKey(),
+		}
+
+		if err := validateBatchCheckPermissionItem(item); err != nil {
+			st, _ := status.FromError(err)
+			pair.Result = &authzv1.BatchCheckPermissionPair_Error{
+				Error: &authzv1.BatchCheckPermissionError{Message: st.Message()},
+			}
+			pairs = append(pairs, pair)
+			continue
 		}
 
 		resp, err := s.evaluatePermission(ctx, item.GetRequest())
@@ -77,15 +87,11 @@ func (s permissionService) BatchCheckPermission(ctx context.Context, req *authzv
 }
 
 func (s permissionService) evaluatePermission(ctx context.Context, req *authzv1.CheckPermissionRequest) (*authzv1.CheckPermissionResponse, error) {
-	if req == nil {
-		return nil, status.Error(codes.InvalidArgument, invalidCheckPermissionMessage)
+	if err := validateCheckPermissionRequest(req); err != nil {
+		return nil, err
 	}
 
 	resource := req.GetResource()
-	if req.GetSubject() == "" || resource == nil || resource.GetType() == "" || resource.GetId() == "" || req.GetAction() == "" {
-		return nil, status.Error(codes.InvalidArgument, invalidCheckPermissionMessage)
-	}
-
 	allowed, reason, err := s.checker.CheckPermission(
 		ctx,
 		req.GetSubject(),
@@ -111,6 +117,36 @@ func (s permissionService) evaluatePermission(ctx context.Context, req *authzv1.
 	)
 
 	return &authzv1.CheckPermissionResponse{Allowed: allowed, Reason: reason}, nil
+}
+
+func validateCheckPermissionRequest(req *authzv1.CheckPermissionRequest) error {
+	if req == nil {
+		return status.Error(codes.InvalidArgument, invalidCheckPermissionMessage)
+	}
+	if err := req.ValidateAll(); err != nil {
+		return status.Error(codes.InvalidArgument, invalidCheckPermissionMessage)
+	}
+	return nil
+}
+
+func validateBatchCheckPermissionRequest(req *authzv1.BatchCheckPermissionRequest) error {
+	if req == nil {
+		return status.Error(codes.InvalidArgument, invalidBatchCheckPermissionMessage)
+	}
+	if err := req.ValidateAll(); err != nil {
+		return status.Error(codes.InvalidArgument, invalidBatchCheckPermissionMessage)
+	}
+	return nil
+}
+
+func validateBatchCheckPermissionItem(item *authzv1.BatchCheckPermissionItem) error {
+	if item == nil {
+		return status.Error(codes.InvalidArgument, "item is required")
+	}
+	if err := item.ValidateAll(); err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	return nil
 }
 
 func (s entityService) UpsertEntity(ctx context.Context, req *authzv1.UpsertEntityRequest) (*authzv1.UpsertEntityResponse, error) {

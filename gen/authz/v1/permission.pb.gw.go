@@ -121,7 +121,7 @@ func RegisterPermissionServiceHandlerServer(ctx context.Context, mux *runtime.Se
 		var stream runtime.ServerTransportStream
 		ctx = grpc.NewContextWithServerTransportStream(ctx, &stream)
 		inboundMarshaler, outboundMarshaler := runtime.MarshalerForRequest(mux, req)
-		annotatedContext, err := runtime.AnnotateIncomingContext(ctx, mux, req, "/authz.v1.PermissionService/BatchCheckPermission", runtime.WithHTTPPathPattern("/v1/permissions/check:batch"))
+		annotatedContext, err := runtime.AnnotateIncomingContext(ctx, mux, req, "/authz.v1.PermissionService/BatchCheckPermission", runtime.WithHTTPPathPattern("/v1/permissions/check-batch"))
 		if err != nil {
 			runtime.HTTPError(ctx, mux, outboundMarshaler, w, req, err)
 			return
@@ -196,7 +196,7 @@ func RegisterPermissionServiceHandlerClient(ctx context.Context, mux *runtime.Se
 		ctx, cancel := context.WithCancel(req.Context())
 		defer cancel()
 		inboundMarshaler, outboundMarshaler := runtime.MarshalerForRequest(mux, req)
-		annotatedContext, err := runtime.AnnotateContext(ctx, mux, req, "/authz.v1.PermissionService/BatchCheckPermission", runtime.WithHTTPPathPattern("/v1/permissions/check:batch"))
+		annotatedContext, err := runtime.AnnotateContext(ctx, mux, req, "/authz.v1.PermissionService/BatchCheckPermission", runtime.WithHTTPPathPattern("/v1/permissions/check-batch"))
 		if err != nil {
 			runtime.HTTPError(ctx, mux, outboundMarshaler, w, req, err)
 			return
@@ -214,7 +214,7 @@ func RegisterPermissionServiceHandlerClient(ctx context.Context, mux *runtime.Se
 
 var (
 	pattern_PermissionService_CheckPermission_0      = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "permissions", "check"}, ""))
-	pattern_PermissionService_BatchCheckPermission_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "permissions", "check"}, "batch"))
+	pattern_PermissionService_BatchCheckPermission_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0, 2, 1, 2, 2}, []string{"v1", "permissions", "check-batch"}, ""))
 )
 
 var (
