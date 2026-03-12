@@ -15,6 +15,7 @@ import (
 )
 
 const defaultDomain = "default"
+const invalidCheckPermissionMessage = "subject, resource.type, resource.id and action are required"
 
 type permissionChecker interface {
 	CheckPermission(ctx context.Context, subject, entityType, entityID, domain, action string, inputContext map[string]string) (bool, string, error)
@@ -38,9 +39,51 @@ type entityService struct {
 }
 
 func (s permissionService) CheckPermission(ctx context.Context, req *authzv1.CheckPermissionRequest) (*authzv1.CheckPermissionResponse, error) {
+	return s.evaluatePermission(ctx, req)
+}
+
+func (s permissionService) BatchCheckPermission(ctx context.Context, req *authzv1.BatchCheckPermissionRequest) (*authzv1.BatchCheckPermissionResponse, error) {
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, "items are required")
+	}
+
+	pairs := make([]*authzv1.BatchCheckPermissionPair, 0, len(req.GetItems()))
+	for idx, item := range req.GetItems() {
+		pair := &authzv1.BatchCheckPermissionPair{
+			Key: item.GetKey(),
+		}
+
+		resp, err := s.evaluatePermission(ctx, item.GetRequest())
+		if err == nil {
+			pair.Result = &authzv1.BatchCheckPermissionPair_Response{Response: resp}
+			pairs = append(pairs, pair)
+			continue
+		}
+
+		st, ok := status.FromError(err)
+		if ok && st.Code() == codes.InvalidArgument {
+			pair.Result = &authzv1.BatchCheckPermissionPair_Error{
+				Error: &authzv1.BatchCheckPermissionError{Message: st.Message()},
+			}
+			pairs = append(pairs, pair)
+			continue
+		}
+
+		s.logger.Printf("batch policy evaluation failed at index=%d key=%s: %v", idx, item.GetKey(), err)
+		return nil, status.Error(codes.Internal, "policy evaluation failed")
+	}
+
+	return &authzv1.BatchCheckPermissionResponse{Pairs: pairs}, nil
+}
+
+func (s permissionService) evaluatePermission(ctx context.Context, req *authzv1.CheckPermissionRequest) (*authzv1.CheckPermissionResponse, error) {
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, invalidCheckPermissionMessage)
+	}
+
 	resource := req.GetResource()
 	if req.GetSubject() == "" || resource == nil || resource.GetType() == "" || resource.GetId() == "" || req.GetAction() == "" {
-		return nil, status.Error(codes.InvalidArgument, "subject, resource.type, resource.id and action are required")
+		return nil, status.Error(codes.InvalidArgument, invalidCheckPermissionMessage)
 	}
 
 	allowed, reason, err := s.checker.CheckPermission(

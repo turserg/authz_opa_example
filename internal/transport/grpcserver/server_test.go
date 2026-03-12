@@ -18,6 +18,7 @@ type checkerStub struct {
 	allowed bool
 	reason  string
 	err     error
+	calls   int
 
 	subject    string
 	entityType string
@@ -27,6 +28,7 @@ type checkerStub struct {
 }
 
 func (c *checkerStub) CheckPermission(_ context.Context, subject, entityType, entityID, domain, action string, _ map[string]string) (bool, string, error) {
+	c.calls++
 	c.subject = subject
 	c.entityType = entityType
 	c.entityID = entityID
@@ -96,6 +98,82 @@ func TestPermissionServiceCheckPermission(t *testing.T) {
 		Subject:  "u1",
 		Action:   "read",
 		Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+	})
+	st, _ = status.FromError(err)
+	if st.Code() != codes.Internal {
+		t.Fatalf("expected internal, got %v", st.Code())
+	}
+}
+
+func TestPermissionServiceBatchCheckPermission(t *testing.T) {
+	s := permissionService{logger: testLogger(), checker: &checkerStub{}}
+	_, err := s.BatchCheckPermission(context.Background(), nil)
+	st, _ := status.FromError(err)
+	if st.Code() != codes.InvalidArgument {
+		t.Fatalf("expected invalid argument, got %v", st.Code())
+	}
+
+	ch := &checkerStub{allowed: true, reason: "ok"}
+	s = permissionService{logger: testLogger(), checker: ch}
+	resp, err := s.BatchCheckPermission(context.Background(), &authzv1.BatchCheckPermissionRequest{
+		Items: []*authzv1.BatchCheckPermissionItem{
+			{
+				Key: "1",
+				Request: &authzv1.CheckPermissionRequest{
+					Subject:  "u1",
+					Domain:   "checks",
+					Action:   "read",
+					Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+				},
+			},
+			{
+				Key: "2",
+				Request: &authzv1.CheckPermissionRequest{
+					Subject:  "u2",
+					Domain:   "checks",
+					Action:   "",
+					Resource: &authzv1.Resource{Type: "checklist", Id: "2"},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(resp.GetPairs()) != 2 {
+		t.Fatalf("unexpected pairs len: %d", len(resp.GetPairs()))
+	}
+	if resp.GetPairs()[0].GetKey() != "1" {
+		t.Fatalf("unexpected first key: %q", resp.GetPairs()[0].GetKey())
+	}
+	if resp.GetPairs()[0].GetResponse() == nil || !resp.GetPairs()[0].GetResponse().GetAllowed() || resp.GetPairs()[0].GetResponse().GetReason() != "ok" {
+		t.Fatalf("unexpected first response: %+v", resp.GetPairs()[0])
+	}
+	if resp.GetPairs()[1].GetKey() != "2" {
+		t.Fatalf("unexpected second key: %q", resp.GetPairs()[1].GetKey())
+	}
+	if resp.GetPairs()[1].GetError() == nil {
+		t.Fatalf("second pair should have error: %+v", resp.GetPairs()[1])
+	}
+	if resp.GetPairs()[1].GetError().GetMessage() != invalidCheckPermissionMessage {
+		t.Fatalf("unexpected second error message: %q", resp.GetPairs()[1].GetError().GetMessage())
+	}
+	if ch.calls != 1 {
+		t.Fatalf("checker should be called once for valid item, got %d", ch.calls)
+	}
+
+	s = permissionService{logger: testLogger(), checker: &checkerStub{err: errors.New("boom")}}
+	_, err = s.BatchCheckPermission(context.Background(), &authzv1.BatchCheckPermissionRequest{
+		Items: []*authzv1.BatchCheckPermissionItem{
+			{
+				Key: "x",
+				Request: &authzv1.CheckPermissionRequest{
+					Subject:  "u1",
+					Action:   "read",
+					Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+				},
+			},
+		},
 	})
 	st, _ = status.FromError(err)
 	if st.Code() != codes.Internal {

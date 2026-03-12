@@ -160,3 +160,24 @@ grpcurl -plaintext \
   -d '{"subject":"user:other-1","resource":{"type":"checklist","id":"cl-001"},"domain":"prod","action":"read"}' \
   localhost:9090 authz.v1.PermissionService/CheckPermission
 ```
+
+Batch проверка прав:
+
+```bash
+grpcurl -plaintext \
+  -import-path ./api/proto \
+  -proto authz/v1/permission.proto \
+  -d '{
+    "items":[
+      {
+        "key":"1",
+        "request":{"subject":"user:author-1","resource":{"type":"checklist","id":"cl-001"},"domain":"prod","action":"read"}
+      },
+      {
+        "key":"2",
+        "request":{"subject":"user:viewer-1","resource":{"type":"checklist","id":"cl-001"},"domain":"prod","action":"read"}
+      }
+    ]
+  }' \
+  localhost:9090 authz.v1.PermissionService/BatchCheckPermission
+```

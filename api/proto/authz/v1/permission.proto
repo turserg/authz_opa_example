@@ -8,6 +8,7 @@ import "google/protobuf/struct.proto";
 
 service PermissionService {
   rpc CheckPermission(CheckPermissionRequest) returns (CheckPermissionResponse);
+  rpc BatchCheckPermission(BatchCheckPermissionRequest) returns (BatchCheckPermissionResponse);
 }
 
 service EntityService {
@@ -31,6 +32,31 @@ message CheckPermissionRequest {
 message CheckPermissionResponse {
   bool allowed = 1;
   string reason = 2;
+}
+
+message BatchCheckPermissionRequest {
+  repeated BatchCheckPermissionItem items = 1;
+}
+
+message BatchCheckPermissionItem {
+  string key = 1;
+  CheckPermissionRequest request = 2;
+}
+
+message BatchCheckPermissionError {
+  string message = 1;
+}
+
+message BatchCheckPermissionPair {
+  string key = 1;
+  oneof result {
+    CheckPermissionResponse response = 2;
+    BatchCheckPermissionError error = 3;
+  }
+}
+
+message BatchCheckPermissionResponse {
+  repeated BatchCheckPermissionPair pairs = 1;
 }
 
 message UpsertEntityRequest {
