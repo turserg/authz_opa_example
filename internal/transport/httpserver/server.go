@@ -11,6 +11,7 @@ import (
 
 	authzv1 "authz/gen/authz/v1"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -26,6 +27,7 @@ const (
 	invalidCheckMessage              = "subject, resource.type, resource.id and action are required"
 	invalidBatchCheckMessage         = "items are required"
 	invalidEntityMessage             = "resource.type and resource.id are required"
+	batchCheckWorkers                = 16
 )
 
 type permissionChecker interface {
@@ -102,37 +104,48 @@ func (s permissionGatewayService) BatchCheckPermission(ctx context.Context, req 
 		return nil, err
 	}
 
-	pairs := make([]*authzv1.BatchCheckPermissionPair, 0, len(req.GetItems()))
-	for idx, item := range req.GetItems() {
-		pair := &authzv1.BatchCheckPermissionPair{Key: item.GetKey()}
+	items := req.GetItems()
+	pairs := make([]*authzv1.BatchCheckPermissionPair, len(items))
+	for idx, item := range items {
+		pairs[idx] = &authzv1.BatchCheckPermissionPair{Key: item.GetKey()}
+	}
 
-		if err := validateBatchCheckPermissionItem(item); err != nil {
-			st, _ := status.FromError(err)
-			pair.Result = &authzv1.BatchCheckPermissionPair_Error{
-				Error: &authzv1.BatchCheckPermissionError{Message: st.Message()},
+	g, groupCtx := errgroup.WithContext(ctx)
+	g.SetLimit(batchCheckWorkers)
+	for idx, item := range items {
+		idx := idx
+		item := item
+		g.Go(func() error {
+			pair := pairs[idx]
+			if err := validateBatchCheckPermissionItem(item); err != nil {
+				st, _ := status.FromError(err)
+				pair.Result = &authzv1.BatchCheckPermissionPair_Error{
+					Error: &authzv1.BatchCheckPermissionError{Message: st.Message()},
+				}
+				return nil
 			}
-			pairs = append(pairs, pair)
-			continue
-		}
 
-		resp, err := s.evaluatePermission(ctx, item.GetRequest())
-		if err == nil {
-			pair.Result = &authzv1.BatchCheckPermissionPair_Response{Response: resp}
-			pairs = append(pairs, pair)
-			continue
-		}
-
-		st, ok := status.FromError(err)
-		if ok && st.Code() == codes.InvalidArgument {
-			pair.Result = &authzv1.BatchCheckPermissionPair_Error{
-				Error: &authzv1.BatchCheckPermissionError{Message: st.Message()},
+			resp, err := s.evaluatePermission(groupCtx, item.GetRequest())
+			if err == nil {
+				pair.Result = &authzv1.BatchCheckPermissionPair_Response{Response: resp}
+				return nil
 			}
-			pairs = append(pairs, pair)
-			continue
-		}
 
-		s.logger.Printf("http batch policy evaluation failed at index=%d key=%s: %v", idx, item.GetKey(), err)
-		return nil, status.Error(codes.Internal, internalPolicyErrorMessage)
+			st, ok := status.FromError(err)
+			if ok && st.Code() == codes.InvalidArgument {
+				pair.Result = &authzv1.BatchCheckPermissionPair_Error{
+					Error: &authzv1.BatchCheckPermissionError{Message: st.Message()},
+				}
+				return nil
+			}
+
+			s.logger.Printf("http batch policy evaluation failed at index=%d key=%s: %v", idx, item.GetKey(), err)
+			return status.Error(codes.Internal, internalPolicyErrorMessage)
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 
 	return &authzv1.BatchCheckPermissionResponse{Pairs: pairs}, nil

@@ -7,6 +7,7 @@ import (
 	"log"
 	"strings"
 	"testing"
+	"time"
 
 	authzv1 "authz/gen/authz/v1"
 	"google.golang.org/grpc/codes"
@@ -46,6 +47,17 @@ type managerStub struct {
 	entityType string
 	entityID   string
 	attributes map[string]any
+}
+
+type blockingChecker struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (c *blockingChecker) CheckPermission(_ context.Context, _, _, _, _, _ string, _ map[string]string) (bool, string, error) {
+	c.started <- struct{}{}
+	<-c.release
+	return true, "ok", nil
 }
 
 func (m *managerStub) UpsertEntity(_ context.Context, domain, entityType, entityID string, attributes map[string]any) error {
@@ -178,6 +190,59 @@ func TestPermissionServiceBatchCheckPermission(t *testing.T) {
 	st, _ = status.FromError(err)
 	if st.Code() != codes.Internal {
 		t.Fatalf("expected internal, got %v", st.Code())
+	}
+}
+
+func TestPermissionServiceBatchCheckPermissionParallel(t *testing.T) {
+	checker := &blockingChecker{
+		started: make(chan struct{}, 2),
+		release: make(chan struct{}),
+	}
+	s := permissionService{logger: testLogger(), checker: checker}
+
+	req := &authzv1.BatchCheckPermissionRequest{
+		Items: []*authzv1.BatchCheckPermissionItem{
+			{
+				Key: "1",
+				Request: &authzv1.CheckPermissionRequest{
+					Subject:  "u1",
+					Action:   "read",
+					Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
+				},
+			},
+			{
+				Key: "2",
+				Request: &authzv1.CheckPermissionRequest{
+					Subject:  "u2",
+					Action:   "read",
+					Resource: &authzv1.Resource{Type: "checklist", Id: "2"},
+				},
+			},
+		},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.BatchCheckPermission(context.Background(), req)
+		done <- err
+	}()
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-checker.started:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatalf("expected parallel checker execution, only %d request(s) started", i)
+		}
+	}
+
+	close(checker.release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("batch check did not finish after releasing checker")
 	}
 }
 

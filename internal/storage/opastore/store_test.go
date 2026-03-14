@@ -2,6 +2,7 @@ package opastore
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/open-policy-agent/opa/storage"
@@ -60,6 +61,44 @@ func TestUpsertInsertAndReplace(t *testing.T) {
 	m := v.(map[string]any)
 	if m["v"] != "b" {
 		t.Fatalf("expected replaced value, got: %v", m["v"])
+	}
+}
+
+func TestUpsertInTransactionCreatesMissingPaths(t *testing.T) {
+	s := NewStore()
+	ctx := context.Background()
+
+	txn, err := s.OPAStore().NewTransaction(ctx, storage.WriteParams)
+	if err != nil {
+		t.Fatalf("new write txn: %v", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			s.OPAStore().Abort(ctx, txn)
+		}
+	}()
+
+	err = s.upsertInTransaction(ctx, txn, "checks", "checklist", "1", map[string]any{"author": "u1"})
+	if err != nil {
+		if strings.Contains(err.Error(), "path not found") {
+			t.Fatalf("upsert should create missing paths, got path not found: %v", err)
+		}
+		t.Fatalf("upsert in transaction: %v", err)
+	}
+
+	if err := s.OPAStore().Commit(ctx, txn); err != nil {
+		t.Fatalf("commit write txn: %v", err)
+	}
+	committed = true
+
+	v := readAt(t, s, storage.Path{"entity", "checks", "checklist", "1"})
+	m, ok := v.(map[string]any)
+	if !ok {
+		t.Fatalf("expected map, got %T", v)
+	}
+	if m["author"] != "u1" {
+		t.Fatalf("unexpected attributes: %v", m)
 	}
 }
 

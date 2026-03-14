@@ -170,30 +170,13 @@ func (s *Store) Delete(domain, entityType, entityID string) (bool, error) {
 }
 
 func (s *Store) upsertInTransaction(ctx context.Context, txn storage.Transaction, domain, entityType, entityID string, attributes map[string]any) error {
-	domainPath := storage.Path{"entity", domain}
-	exists, err := pathExists(ctx, s.store, txn, domainPath)
-	if err != nil {
-		return fmt.Errorf("check domain path existence: %w", err)
-	}
-	if !exists {
-		if err := s.store.Write(ctx, txn, storage.AddOp, domainPath, map[string]any{}); err != nil {
-			return fmt.Errorf("create domain path in opa store: %w", err)
-		}
-	}
-
 	typePath := storage.Path{"entity", domain, entityType}
-	exists, err = pathExists(ctx, s.store, txn, typePath)
-	if err != nil {
-		return fmt.Errorf("check type path existence: %w", err)
-	}
-	if !exists {
-		if err := s.store.Write(ctx, txn, storage.AddOp, typePath, map[string]any{}); err != nil {
-			return fmt.Errorf("create type path in opa store: %w", err)
-		}
+	if err := storage.MakeDir(ctx, s.store, txn, typePath); err != nil {
+		return fmt.Errorf("ensure entity path in opa store: %w", err)
 	}
 
 	entityPath := storage.Path{"entity", domain, entityType, entityID}
-	exists, err = pathExists(ctx, s.store, txn, entityPath)
+	exists, err := pathExists(ctx, s.store, txn, entityPath)
 	if err != nil {
 		return fmt.Errorf("check entity path existence: %w", err)
 	}

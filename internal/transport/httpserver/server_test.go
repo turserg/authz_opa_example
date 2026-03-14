@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	authzv1 "authz/gen/authz/v1"
 	"google.golang.org/grpc/codes"
@@ -65,7 +66,18 @@ func (m *managerStub) DeleteEntity(_ context.Context, domain, entityType, entity
 	return m.deleteValue, m.deleteErr
 }
 
-func newTestServer(t *testing.T, checker *checkerStub, manager *managerStub) *http.Server {
+type blockingChecker struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (c *blockingChecker) CheckPermission(_ context.Context, _, _, _, _, _ string, _ map[string]string) (bool, string, error) {
+	c.started <- struct{}{}
+	<-c.release
+	return true, "ok", nil
+}
+
+func newTestServer(t *testing.T, checker permissionChecker, manager *managerStub) *http.Server {
 	t.Helper()
 	if checker == nil {
 		checker = &checkerStub{}
@@ -213,6 +225,45 @@ func TestBatchCheckPermissionHTTP(t *testing.T) {
 	}
 	if checker.calls != 1 {
 		t.Fatalf("expected checker called once for valid item, got %d", checker.calls)
+	}
+}
+
+func TestBatchCheckPermissionHTTPParallel(t *testing.T) {
+	checker := &blockingChecker{
+		started: make(chan struct{}, 2),
+		release: make(chan struct{}),
+	}
+	srv := newTestServer(t, checker, nil)
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/v1/permissions/check-batch", strings.NewReader(`{
+			"items":[
+				{"key":"1","request":{"subject":"u1","resource":{"type":"checklist","id":"1"},"action":"read"}},
+				{"key":"2","request":{"subject":"u2","resource":{"type":"checklist","id":"2"},"action":"read"}}
+			]
+		}`))
+		w := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(w, req)
+		done <- w
+	}()
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-checker.started:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatalf("expected parallel checker execution, only %d request(s) started", i)
+		}
+	}
+
+	close(checker.release)
+	select {
+	case w := <-done:
+		if w.Code != http.StatusOK {
+			t.Fatalf("unexpected status: %d body=%s", w.Code, w.Body.String())
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("http batch check did not finish after releasing checker")
 	}
 }
 

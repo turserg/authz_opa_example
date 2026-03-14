@@ -6,7 +6,8 @@ COVERPKG := ./gen/authz/v1,./internal/app,./internal/authz,./internal/config,./i
 TEST_PKGS := ./internal/app ./internal/usecase/entitiesync ./internal/policy ./internal/usecase/entity ./internal/authz ./internal/config ./internal/storage/opastore ./internal/transport/grpcserver ./internal/transport/httpserver ./internal/projectcov
 
 test:
-	go test ./...
+	mkdir -p $(GOCACHE_DIR)
+	GOCACHE=$(GOCACHE_DIR) go test ./...
 
 cover:
 	mkdir -p $(GOCACHE_DIR)
