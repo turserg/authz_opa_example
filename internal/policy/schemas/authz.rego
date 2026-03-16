@@ -19,6 +19,10 @@ allow if {
 }
 
 allow if {
+	ext.is_service_account(input.subject)
+}
+
+allow if {
 	input.action == "read"
 	input.resource.type == "checklist"
 	checklist.members[_] == input.subject
@@ -31,6 +35,8 @@ allow if {
 
 reason := "subject is admin" if {
 	input.subject == "admin"
+} else := "subject is service account" if {
+	ext.is_service_account(input.subject)
 } else := "entity not found" if {
 	input.resource.type == "checklist"
 	not checklist_exists

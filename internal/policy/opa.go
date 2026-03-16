@@ -33,12 +33,14 @@ func NewEngine(store storage.Store) (*Engine, error) {
 	}
 
 	allowOptions := append([]func(*rego.Rego){rego.Query(allowQuery), rego.Store(store)}, modules...)
+	allowOptions = append(allowOptions, builtinOptions()...)
 	allow, err := rego.New(allowOptions...).PrepareForEval(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("prepare opa allow query: %w", err)
 	}
 
 	reasonOptions := append([]func(*rego.Rego){rego.Query(reasonQuery), rego.Store(store)}, modules...)
+	reasonOptions = append(reasonOptions, builtinOptions()...)
 	reason, err := rego.New(reasonOptions...).PrepareForEval(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("prepare opa reason query: %w", err)
