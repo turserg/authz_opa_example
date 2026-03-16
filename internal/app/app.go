@@ -111,7 +111,7 @@ func New(cfg config.Config, logger *log.Logger) (*App, error) {
 		return nil, fmt.Errorf("initialize permission checker: %w", err)
 	}
 
-	entityManager, err := entitysvc.New(repo, opaStore)
+	entityManager, err := entitysvc.New(repo)
 	if err != nil {
 		return nil, fmt.Errorf("initialize entity manager: %w", err)
 	}

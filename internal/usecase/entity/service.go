@@ -10,48 +10,22 @@ type dbRepository interface {
 	DeleteEntity(ctx context.Context, domain, entityType, entityID string) (bool, error)
 }
 
-type memoryStore interface {
-	Upsert(domain, entityType, entityID string, attributes map[string]any) error
-	Delete(domain, entityType, entityID string) (bool, error)
-}
-
 type Service struct {
-	db    dbRepository
-	store memoryStore
+	db dbRepository
 }
 
-func New(db dbRepository, store memoryStore) (*Service, error) {
+func New(db dbRepository) (*Service, error) {
 	if db == nil {
 		return nil, fmt.Errorf("db repository is required")
 	}
-	if store == nil {
-		return nil, fmt.Errorf("memory store is required")
-	}
 
-	return &Service{db: db, store: store}, nil
+	return &Service{db: db}, nil
 }
 
 func (s *Service) UpsertEntity(ctx context.Context, domain, entityType, entityID string, attributes map[string]any) error {
-	if err := s.db.UpsertEntity(ctx, domain, entityType, entityID, attributes); err != nil {
-		return err
-	}
-
-	if err := s.store.Upsert(domain, entityType, entityID, attributes); err != nil {
-		return fmt.Errorf("upsert entity in memory store: %w", err)
-	}
-	return nil
+	return s.db.UpsertEntity(ctx, domain, entityType, entityID, attributes)
 }
 
 func (s *Service) DeleteEntity(ctx context.Context, domain, entityType, entityID string) (bool, error) {
-	deleted, err := s.db.DeleteEntity(ctx, domain, entityType, entityID)
-	if err != nil {
-		return false, err
-	}
-	if deleted {
-		if _, err := s.store.Delete(domain, entityType, entityID); err != nil {
-			return false, fmt.Errorf("delete entity in memory store: %w", err)
-		}
-	}
-
-	return deleted, nil
+	return s.db.DeleteEntity(ctx, domain, entityType, entityID)
 }
