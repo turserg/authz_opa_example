@@ -26,15 +26,17 @@ type checkerStub struct {
 	entityID   string
 	domain     string
 	action     string
+	schema     string
 }
 
-func (c *checkerStub) CheckPermission(_ context.Context, subject, entityType, entityID, domain, action string, _ map[string]string) (bool, string, error) {
+func (c *checkerStub) CheckPermission(_ context.Context, subject, entityType, entityID, domain, action, schema string, _ map[string]string) (bool, string, error) {
 	c.calls++
 	c.subject = subject
 	c.entityType = entityType
 	c.entityID = entityID
 	c.domain = domain
 	c.action = action
+	c.schema = schema
 	return c.allowed, c.reason, c.err
 }
 
@@ -54,7 +56,7 @@ type blockingChecker struct {
 	release chan struct{}
 }
 
-func (c *blockingChecker) CheckPermission(_ context.Context, _, _, _, _, _ string, _ map[string]string) (bool, string, error) {
+func (c *blockingChecker) CheckPermission(_ context.Context, _, _, _, _, _, _ string, _ map[string]string) (bool, string, error) {
 	c.started <- struct{}{}
 	<-c.release
 	return true, "ok", nil
@@ -93,6 +95,7 @@ func TestPermissionServiceCheckPermission(t *testing.T) {
 		Subject:  "u1",
 		Domain:   "checks",
 		Action:   "read",
+		Schema:   "author_only",
 		Resource: &authzv1.Resource{Type: "checklist", Id: "1"},
 	})
 	if err != nil {
@@ -101,7 +104,7 @@ func TestPermissionServiceCheckPermission(t *testing.T) {
 	if !resp.GetAllowed() || resp.GetReason() != "ok" {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
-	if ch.subject != "u1" || ch.entityType != "checklist" || ch.entityID != "1" || ch.domain != "checks" || ch.action != "read" {
+	if ch.subject != "u1" || ch.entityType != "checklist" || ch.entityID != "1" || ch.domain != "checks" || ch.action != "read" || ch.schema != "author_only" {
 		t.Fatalf("unexpected checker args: %+v", ch)
 	}
 

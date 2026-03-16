@@ -244,6 +244,8 @@ func (m *CheckPermissionRequest) validate(all bool) error {
 
 	// no validation rules for Context
 
+	// no validation rules for Schema
+
 	if len(errors) > 0 {
 		return CheckPermissionRequestMultiError(errors)
 	}

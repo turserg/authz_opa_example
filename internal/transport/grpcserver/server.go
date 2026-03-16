@@ -21,7 +21,7 @@ const invalidBatchCheckPermissionMessage = "items are required"
 const batchCheckWorkers = 16
 
 type permissionChecker interface {
-	CheckPermission(ctx context.Context, subject, entityType, entityID, domain, action string, inputContext map[string]string) (bool, string, error)
+	CheckPermission(ctx context.Context, subject, entityType, entityID, domain, action, schema string, inputContext map[string]string) (bool, string, error)
 }
 
 type entityManager interface {
@@ -110,6 +110,7 @@ func (s permissionService) evaluatePermission(ctx context.Context, req *authzv1.
 		resource.GetId(),
 		req.GetDomain(),
 		req.GetAction(),
+		req.GetSchema(),
 		req.GetContext(),
 	)
 	if err != nil {

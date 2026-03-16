@@ -40,6 +40,7 @@ message CheckPermissionRequest {
   string domain = 3;
   string action = 4 [(validate.rules).string = {min_len: 1}];
   map<string, string> context = 5;
+  string schema = 6;
 }
 
 message CheckPermissionResponse {

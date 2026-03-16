@@ -7,7 +7,7 @@ import (
 
 	"authz/internal/storage/opastore"
 	"authz/internal/usecase/entitiesync"
-	"github.com/open-policy-agent/opa/storage"
+	"github.com/open-policy-agent/opa/v1/storage"
 )
 
 func TestEntitySyncStoreAdapterApplyChanges(t *testing.T) {

@@ -10,10 +10,12 @@ type engineStub struct {
 	allow  bool
 	reason string
 	err    error
+	schema string
 	input  map[string]any
 }
 
-func (e *engineStub) Evaluate(_ context.Context, input map[string]any) (bool, string, error) {
+func (e *engineStub) Evaluate(_ context.Context, schema string, input map[string]any) (bool, string, error) {
+	e.schema = schema
 	e.input = input
 	return e.allow, e.reason, e.err
 }
@@ -30,7 +32,7 @@ func TestNewCheckerValidation(t *testing.T) {
 
 func TestCheckPermissionValidation(t *testing.T) {
 	c, _ := NewChecker(&engineStub{})
-	allowed, reason, err := c.CheckPermission(context.Background(), "u1", " ", "1", "", "read", map[string]string{})
+	allowed, reason, err := c.CheckPermission(context.Background(), "u1", " ", "1", "", "read", "", map[string]string{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -53,6 +55,7 @@ func TestCheckPermissionDefaultsAndInput(t *testing.T) {
 		"1",
 		"",
 		"read",
+		"",
 		map[string]string{"domain": "checks", "k": "v"},
 	)
 	if err != nil {
@@ -64,6 +67,9 @@ func TestCheckPermissionDefaultsAndInput(t *testing.T) {
 
 	if eng.input["domain"] != "checks" {
 		t.Fatalf("unexpected domain: %v", eng.input["domain"])
+	}
+	if eng.schema != "authz" {
+		t.Fatalf("unexpected schema: %v", eng.schema)
 	}
 	resource, ok := eng.input["resource"].(map[string]any)
 	if !ok {
@@ -85,6 +91,7 @@ func TestCheckPermissionDefaultDomainFallback(t *testing.T) {
 		"1",
 		" ",
 		"read",
+		"",
 		map[string]string{},
 	)
 	if err != nil {
@@ -98,13 +105,37 @@ func TestCheckPermissionDefaultDomainFallback(t *testing.T) {
 	}
 }
 
+func TestCheckPermissionExplicitSchema(t *testing.T) {
+	eng := &engineStub{allow: true}
+	c, _ := NewChecker(eng)
+
+	_, _, err := c.CheckPermission(
+		context.Background(),
+		"u1",
+		"checklist",
+		"1",
+		"checks",
+		"read",
+		"author_only",
+		map[string]string{},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if eng.schema != "author_only" {
+		t.Fatalf("unexpected schema: %v", eng.schema)
+	}
+	if eng.input["schema"] != "author_only" {
+		t.Fatalf("unexpected input schema: %v", eng.input["schema"])
+	}
+}
+
 func TestCheckPermissionEngineError(t *testing.T) {
 	want := errors.New("engine failed")
 	c, _ := NewChecker(&engineStub{err: want})
 
-	_, _, err := c.CheckPermission(context.Background(), "u1", "checklist", "1", "checks", "read", map[string]string{})
+	_, _, err := c.CheckPermission(context.Background(), "u1", "checklist", "1", "checks", "read", "", map[string]string{})
 	if !errors.Is(err, want) {
 		t.Fatalf("expected wrapped engine error, got %v", err)
 	}
 }
-

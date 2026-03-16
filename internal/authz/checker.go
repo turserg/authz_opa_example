@@ -7,9 +7,10 @@ import (
 )
 
 const defaultDomain = "default"
+const defaultSchema = "authz"
 
 type decisionEngine interface {
-	Evaluate(ctx context.Context, input map[string]any) (bool, string, error)
+	Evaluate(ctx context.Context, schema string, input map[string]any) (bool, string, error)
 }
 
 type Checker struct {
@@ -24,7 +25,7 @@ func NewChecker(engine decisionEngine) (*Checker, error) {
 	return &Checker{engine: engine}, nil
 }
 
-func (c *Checker) CheckPermission(ctx context.Context, subject, entityType, entityID, domain, action string, inputContext map[string]string) (bool, string, error) {
+func (c *Checker) CheckPermission(ctx context.Context, subject, entityType, entityID, domain, action, schema string, inputContext map[string]string) (bool, string, error) {
 	entityType = strings.TrimSpace(entityType)
 	entityID = strings.TrimSpace(entityID)
 	if entityType == "" || entityID == "" {
@@ -39,10 +40,16 @@ func (c *Checker) CheckPermission(ctx context.Context, subject, entityType, enti
 		domain = defaultDomain
 	}
 
+	schema = strings.TrimSpace(schema)
+	if schema == "" {
+		schema = defaultSchema
+	}
+
 	input := map[string]any{
 		"subject": subject,
 		"action":  action,
 		"domain":  domain,
+		"schema":  schema,
 		"resource": map[string]any{
 			"type": entityType,
 			"id":   entityID,
@@ -50,7 +57,7 @@ func (c *Checker) CheckPermission(ctx context.Context, subject, entityType, enti
 		"context": inputContext,
 	}
 
-	allow, reason, err := c.engine.Evaluate(ctx, input)
+	allow, reason, err := c.engine.Evaluate(ctx, schema, input)
 	if err != nil {
 		return false, "", fmt.Errorf("evaluate decision policy: %w", err)
 	}

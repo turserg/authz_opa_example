@@ -28,15 +28,17 @@ type checkerStub struct {
 	entityID   string
 	domain     string
 	action     string
+	schema     string
 }
 
-func (c *checkerStub) CheckPermission(_ context.Context, subject, entityType, entityID, domain, action string, _ map[string]string) (bool, string, error) {
+func (c *checkerStub) CheckPermission(_ context.Context, subject, entityType, entityID, domain, action, schema string, _ map[string]string) (bool, string, error) {
 	c.calls++
 	c.subject = subject
 	c.entityType = entityType
 	c.entityID = entityID
 	c.domain = domain
 	c.action = action
+	c.schema = schema
 	return c.allowed, c.reason, c.err
 }
 
@@ -71,7 +73,7 @@ type blockingChecker struct {
 	release chan struct{}
 }
 
-func (c *blockingChecker) CheckPermission(_ context.Context, _, _, _, _, _ string, _ map[string]string) (bool, string, error) {
+func (c *blockingChecker) CheckPermission(_ context.Context, _, _, _, _, _, _ string, _ map[string]string) (bool, string, error) {
 	c.started <- struct{}{}
 	<-c.release
 	return true, "ok", nil
@@ -141,7 +143,8 @@ func TestCheckPermissionHTTP(t *testing.T) {
 		"subject":"u1",
 		"resource":{"type":"checklist","id":"1"},
 		"domain":"checks",
-		"action":"read"
+		"action":"read",
+		"schema":"author_only"
 	}`))
 	w := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(w, req)
@@ -159,6 +162,9 @@ func TestCheckPermissionHTTP(t *testing.T) {
 	}
 	if checker.calls != 1 {
 		t.Fatalf("expected checker call count 1, got %d", checker.calls)
+	}
+	if checker.schema != "author_only" {
+		t.Fatalf("expected schema author_only, got %q", checker.schema)
 	}
 }
 
